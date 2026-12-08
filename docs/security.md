@@ -8,7 +8,7 @@
 
 ## 2. Known Security Gaps & Hardening Checklist Before Production
 
-1. **JWT Secret:** `.env.example` provides a local development secret; replace `JWT_SECRET` with a >=256-bit secret managed securely before production deployment.
+1. **JWT Secret:** `JWT_SECRET` has no code or Compose fallback. A unique value of at least 32 random bytes is required; inject it from a secret manager in deployed environments. Never reuse the documented test-only key.
 2. **Cookie Transport:** Current architecture issues bearer JWTs returned in JSON and stored in browser storage; migrating to `HttpOnly; Secure; SameSite=Lax` cookies with CSRF protection is recommended for hardened production deployments.
 3. **CORS & HTTPS:** Restrict `CORS_ALLOWED_ORIGINS` strictly to verified origins behind HTTPS TLS termination.
 4. **Caretaker Scoping Gap:** `patient-service` currently allows `ADMIN`, `DOCTOR`, or resource owner on `/patients/{userId}/profile`. Enabling read-only shared caretaker views requires explicit caregiver relationship & scope verification in backend services rather than opening endpoints blindly.

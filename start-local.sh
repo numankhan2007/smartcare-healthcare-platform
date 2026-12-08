@@ -8,6 +8,10 @@ if [[ -f "$ROOT_DIR/.env" ]]; then
   source "$ROOT_DIR/.env"
   set +a
 fi
+if [[ -z "${JWT_SECRET:-}" ]]; then
+  echo "[SmartCare] ERROR: Set JWT_SECRET in .env (generate with: openssl rand -base64 48)" >&2
+  exit 1
+fi
 # Local dev mode runs Spring Boot services against embedded H2 schemas unless external DB is explicitly requested.
 if [[ "${SPRING_PROFILES_ACTIVE:-dev}" == "dev" && "${SMARTCARE_USE_EXTERNAL_DB:-0}" != "1" ]]; then
   unset DB_URL DB_USERNAME DB_PASSWORD

@@ -4,6 +4,7 @@ import com.smartcare.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,14 +15,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "jwt.secret=test-only-jwt-secret-key-with-at-least-32-bytes!"
 })
+@ActiveProfiles("test")
 class UserServiceApplicationTests {
 
     @Autowired
     private UserRepository userRepository;
 
     @Test
-    void contextLoadsAndSeedsDevUsers() {
-        assertTrue(userRepository.existsByEmail("arun@smartcare.health"));
-        assertTrue(userRepository.existsByEmail("admin@smartcare.health"));
+    void contextLoadsWithAnIsolatedEmptyTestDatabase() {
+        assertTrue(userRepository.findAll().isEmpty());
     }
 }

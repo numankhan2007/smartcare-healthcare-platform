@@ -1,7 +1,14 @@
 # SmartCare Development Status & Traceability
 
-**Date:** December 8, 2026  
-**Repository Branch:** Working refactor on `feat/smartcare-full-platform` (uncommitted local workspace changes)
+**Audit refresh:** December 9, 2026
+**Repository Branch:** `feat/smartcare-full-platform`
+
+Feature statuses below summarize the prior implementation review; they were not
+all revalidated during the December 9 audit. Current test execution evidence is
+maintained in [testing.md](testing.md). The frontend suite and production build
+passed in this audit. Java checks were blocked because the Maven wrapper could
+not download Maven in the restricted network environment, and the AI suite did
+not complete within the 45-second audit timeout.
 
 ---
 
@@ -9,7 +16,7 @@
 
 - **Tested** — Implemented, wired across API boundaries, and verified via automated tests or live full-stack requests.
 - **Integrated** — Wired in the frontend and backed by live microservice or portal persistence endpoints.
-- **Blocked (Tooling)** — Local build/recompilation blocked by missing toolchain (`javac`/`mvn` not installed on host).
+- **Blocked (Tooling)** — The current environment cannot download the Maven wrapper distribution, so Java compilation and tests were not verified in this audit.
 
 ---
 
@@ -28,4 +35,4 @@
 | **Patient Settings & History** | Notification Preferences, Default Search Radius, Deletion Request (`/settings`), Assessment History (`/history`) | **Tested** | `user-service` + `patient-service` + SQLite `user_preferences` & `support_requests` |
 | **Caretaker Portal** | Caretaker Dashboard (`/caretaker/dashboard`), Consented Patient View (`/caretaker/patients/:id`), Accept/Decline Invitations (`/caretaker/invitations`), Caretaker Settings | **Tested** | Verified `CAREGIVER` token RBAC + SQLite `caretaker_invitations` & `patient_snapshots` |
 | **Administrator Portal** | Overview (`/admin`), User Management & Support Tickets (`/admin/users`), Provider Directory CRUD (`/admin/providers`), Health Content Publishing (`/admin/health-content`), AI Monitoring (`/admin/ai-monitoring`), Live Audit Logs (`/admin/audit-logs`) | **Tested** | `user-service`, `hospital-service`, `api-gateway`, and SQLite portal governance endpoints (`ai-service`) |
-| **Java Microservice Compilation** | Rebuilding `.java` files locally | **Blocked (Tooling)** | `javac` and `mvn` absent on host; prebuilt `.jar` runtime preserved cleanly |
+| **Java Microservice Compilation** | Rebuilding `.java` files locally | **Blocked (Tooling)** | Maven wrapper download from Maven Central failed in the restricted environment; no Java pass is claimed |

@@ -22,6 +22,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -51,6 +52,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         UserSecurity.class
 })
 @TestPropertySource(properties = "jwt.secret=test-only-jwt-secret-key-with-at-least-32-bytes!")
+@ActiveProfiles("test")
 class UserControllerTest {
 
     @Autowired

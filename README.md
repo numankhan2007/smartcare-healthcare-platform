@@ -30,6 +30,10 @@ smartcare-healthcare-platform/
 
 ## 3. Running Tests Locally
 
+The commands below are the supported checks. Results in `docs/testing.md` describe
+the latest checks actually run in the current checkout; older screenshots or live
+service observations are not a substitute for rerunning them after changes.
+
 - **All 6 Java Backend Microservices:**
   ```bash
   cd backend
@@ -48,7 +52,20 @@ smartcare-healthcare-platform/
   npm test
   ```
 
-## 4. Demo Accounts (`dev` profile)
+## 4. Local setup
+
+Install JDK 17, Docker Compose, Python 3.11+, and Node.js/npm. Copy `.env.example`
+to `.env`, then set a local PostgreSQL password and a unique signing key
+(`openssl rand -base64 48`) as `JWT_SECRET`. Both values are required by Compose;
+the checked-in example leaves them blank. Keep `.env` out of version control.
+`docker compose up --build` starts the PostgreSQL-backed stack; `./start-local.sh` uses in-memory H2
+for the Java services unless `SMARTCARE_USE_EXTERNAL_DB=1` is set.
+
+The dev profile is the default only when no profile is selected. Deployments must
+set `SPRING_PROFILES_ACTIVE=prod` and provide database credentials, JWT secret,
+and service-specific configuration through the deployment's secret manager.
+
+## 5. Demo Accounts (`dev` profile)
 
 When running `user-service` in `dev` mode, sample accounts are seeded automatically (password: `SmartCare@123`):
 - Patient: `arun@smartcare.health` (`PATIENT`)
@@ -57,7 +74,7 @@ When running `user-service` in `dev` mode, sample accounts are seeded automatica
 - Admin: `admin@smartcare.health` (`ADMIN`)
 
 
-## Documentation & Refactored Application Structure
+## 6. Documentation & Application Structure
 
 Technical architecture, API contract boundaries, design standards, testing results, and honest implementation status are documented under `docs/`:
 
@@ -67,5 +84,6 @@ Technical architecture, API contract boundaries, design standards, testing resul
 - [`docs/security.md`](docs/security.md) — JWT session boundaries, RBAC route enforcement, and input handling
 - [`docs/frontend-structure.md`](docs/frontend-structure.md) — Frontend layout shells, shared primitives, and domain pages
 - [`docs/routes.md`](docs/routes.md) — Public, Patient, Caretaker, and Admin route map
-- [`docs/testing.md`](docs/testing.md) — Automated Vitest/Pytest results, live endpoint checks, and responsive browser verification
+- [`docs/testing.md`](docs/testing.md) — Test commands and the latest execution evidence
 - [`docs/development-status.md`](docs/development-status.md) — Per-feature status (`Tested`, `Integrated`, `Implemented`, `Blocked`) and next backend milestones
+- [`docs/repository-settings.md`](docs/repository-settings.md) — GitHub protections and security settings for an administrator to enable

@@ -78,8 +78,9 @@ public class GatewayProxyController {
         if (auth != null && !auth.isBlank()) {
             spec.header(HttpHeaders.AUTHORIZATION, auth);
         }
-        String forwardedFor = request.getHeader("X-Forwarded-For");
-        String clientIp = (forwardedFor != null && !forwardedFor.isBlank()) ? forwardedFor : request.getRemoteAddr();
+        // This gateway is the trust boundary: do not propagate a client-supplied
+        // X-Forwarded-For value as if it had been added by a trusted proxy.
+        String clientIp = request.getRemoteAddr();
         if (clientIp != null && !clientIp.isBlank()) {
             spec.header("X-Forwarded-For", clientIp);
         }
