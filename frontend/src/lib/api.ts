@@ -42,6 +42,14 @@ export interface HospitalItem {
   phone: string;
   specialties: string[];
   distanceKm: number | null;
+  source?: 'CURATED' | 'OSM';
+}
+
+export interface GeocodedPlace {
+  label: string;
+  lat: number;
+  lng: number;
+  source: string;
 }
 
 export interface DoctorItem {
@@ -103,6 +111,8 @@ export interface SosAlert {
   caregiverName: string;
   message: string;
   locationLabel: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   status: 'ACTIVE' | 'ACKNOWLEDGED' | 'RESOLVED';
   triggeredAt: string;
   resolvedAt: string | null;
@@ -247,6 +257,14 @@ export const smartcareApi = {
     const qs = new URLSearchParams(params).toString();
     return request<HospitalItem[]>(`/api/v1/hospitals${qs ? `?${qs}` : ''}`);
   },
+
+  geocodeLocation: (q: string) =>
+    request<GeocodedPlace[]>(`/api/v1/ai/locations/geocode?q=${encodeURIComponent(q)}`),
+
+  searchOsmHospitals: (lat: number, lng: number, radiusKm = 15) =>
+    request<HospitalItem[]>(
+      `/api/v1/ai/locations/nearby-hospitals?lat=${lat}&lng=${lng}&radiusKm=${radiusKm}`
+    ),
 
   searchDoctors: (params: Record<string, string>) => {
     const qs = new URLSearchParams(params).toString();

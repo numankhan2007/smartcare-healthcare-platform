@@ -1,11 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Activity, AlertTriangle, ArrowRight, Mic, MicOff, Stethoscope } from 'lucide-react';
-import { smartcareApi, SymptomAnalysisResponse, SymptomHistoryItem } from '../lib/api';
+import { Activity, AlertTriangle, ArrowRight, Mic, MicOff, Stethoscope, UserCheck } from 'lucide-react';
+import { PatientMedicalProfile, smartcareApi, SymptomAnalysisResponse, SymptomHistoryItem } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { MedicalDisclaimer } from '../components/MedicalDisclaimer';
 
 const SEVERITIES = ['MILD', 'MODERATE', 'SEVERE', 'CRITICAL'] as const;
+
+const EXAMPLE_SYMPTOMS = [
+  'Throbbing headache and mild nausea for 3 days',
+  'Dry itchy skin rash on forearms for 1 week',
+  'Chest tightness during brisk walking',
+];
 
 export function SymptomsPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) {
   const { token } = useAuth();
@@ -21,6 +27,7 @@ export function SymptomsPage({ onAnnounce }: { onAnnounce: (msg: string) => void
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SymptomAnalysisResponse | null>(null);
   const [history, setHistory] = useState<SymptomHistoryItem[]>([]);
+  const [profile, setProfile] = useState<PatientMedicalProfile | null>(null);
 
   const recRef = useRef<{ stop: () => void } | null>(null);
 
@@ -29,8 +36,20 @@ export function SymptomsPage({ onAnnounce }: { onAnnounce: (msg: string) => void
   }, [prefill]);
 
   useEffect(() => {
-    if (!token) return;
+    if (!token) {
+      setProfile(null);
+      return;
+    }
     smartcareApi.getSymptomHistory(token).then(setHistory).catch(() => {});
+    smartcareApi
+      .getMedicalProfile(token)
+      .then((prof) => {
+        setProfile(prof);
+        if (prof.age) {
+          setAge((prev) => (prev.trim() ? prev : String(prof.age)));
+        }
+      })
+      .catch(() => {});
   }, [token]);
 
   useEffect(() => {
@@ -156,7 +175,30 @@ export function SymptomsPage({ onAnnounce }: { onAnnounce: (msg: string) => void
               placeholder="Type or dictate your symptoms..."
               className="sc-input resize-y"
             />
+            <div className="flex flex-wrap gap-2 pt-1">
+              {EXAMPLE_SYMPTOMS.map((sample) => (
+                <button
+                  key={sample}
+                  type="button"
+                  onClick={() => setSymptoms(sample)}
+                  className="rounded-full border border-[var(--color-border)] bg-[var(--sc-slate-25)] px-3 py-1 text-xs text-[var(--color-ink-muted)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
+                >
+                  {sample}
+                </button>
+              ))}
+            </div>
           </div>
+
+          {profile && (profile.allergies || profile.chronicConditions) && (
+            <div className="rounded-xl border border-[var(--color-primary-border)] bg-[var(--color-primary-soft)]/70 p-3.5 text-xs sm:text-sm text-[var(--color-ink-secondary)] space-y-1">
+              <div className="flex items-center gap-1.5 font-semibold text-[var(--color-primary)]">
+                <UserCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Linked Health Profile Context</span>
+              </div>
+              {profile.allergies && <p className="m-0">Allergies: {profile.allergies}</p>}
+              {profile.chronicConditions && <p className="m-0">Conditions: {profile.chronicConditions}</p>}
+            </div>
+          )}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">

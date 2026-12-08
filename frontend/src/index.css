@@ -243,6 +243,26 @@ dialog::backdrop {
   }
 }
 
+/* Crisp Leaflet OpenStreetMap controls matching SmartCare tokens */
+.sc-osm-marker {
+  background: transparent;
+  border: none;
+}
+
+.leaflet-container {
+  font-family: var(--sc-font-body);
+}
+
+.leaflet-tile-pane {
+  filter: saturate(0.45) brightness(1.04) contrast(0.95);
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 12px;
+  box-shadow: var(--shadow-card);
+  border: 1px solid var(--color-border);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

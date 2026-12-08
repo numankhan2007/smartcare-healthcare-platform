@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, FileText, Upload } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FileText, History, Upload } from 'lucide-react';
 import { ReportAnalysisResponse, smartcareApi } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
+import { loadSavedReports, saveAnalyzedReport, SavedLabReport } from '../lib/storage';
 import { MedicalDisclaimer } from '../components/MedicalDisclaimer';
 
 const SAMPLE_LAB_REPORT = `Complete Blood Count (CBC) & Lipid Profile
@@ -16,11 +18,17 @@ Triglycerides: 165 mg/dL
 Vitamin D: 21 ng/mL`;
 
 export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) {
+  const { user } = useAuth();
   const [reportText, setReportText] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ReportAnalysisResponse | null>(null);
+  const [savedReports, setSavedReports] = useState<SavedLabReport[]>(() => loadSavedReports(user?.id));
+
+  useEffect(() => {
+    setSavedReports(loadSavedReports(user?.id));
+  }, [user?.id]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -42,6 +50,7 @@ export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void 
         res = await smartcareApi.analyzeReportText(reportText.trim());
       }
       setResult(res);
+      setSavedReports(saveAnalyzedReport(res, user?.id));
       onAnnounce(`Report explained. Found ${res.markers.length} clinical biomarkers.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to analyze report.');
@@ -235,6 +244,31 @@ export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void 
                 </div>
               </div>
             </div>
+          )}
+
+          {savedReports.length > 0 && (
+            <section className="sc-card p-5 space-y-3" aria-label="Recent analyzed reports">
+              <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-ink)]">
+                <History className="h-4 w-4 text-[var(--color-primary)]" aria-hidden="true" />
+                <span>Recent Analyzed Reports ({savedReports.length})</span>
+              </div>
+              <ul className="m-0 list-none space-y-2 p-0">
+                {savedReports.slice(0, 4).map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => setResult(item.report)}
+                      className="flex w-full items-center justify-between gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--sc-slate-25)] px-3.5 py-2.5 text-left text-xs sm:text-sm hover:border-[var(--color-primary)]"
+                    >
+                      <span className="truncate font-medium text-[var(--color-ink)]">{item.report.filename}</span>
+                      <span className="shrink-0 font-mono-tabular text-xs text-[var(--color-ink-muted)]">
+                        {item.report.abnormal_count} flagged &middot; {item.report.recommended_specialist}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </div>
       </div>

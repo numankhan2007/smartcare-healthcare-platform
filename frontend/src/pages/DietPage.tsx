@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Plus, Trash2, Utensils } from 'lucide-react';
 import { DietSummary, MealLog, smartcareApi } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { estimateCalorieTargetFromProfile } from '../lib/storage';
 import { MedicalDisclaimer } from '../components/MedicalDisclaimer';
 import { SignedOutShowcase } from '../components/SignedOutShowcase';
 
@@ -15,6 +16,8 @@ export function DietPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
   const { token } = useAuth();
   const [date, setDate] = useState(todayIso());
   const [targetCalories, setTargetCalories] = useState(2000);
+  const [personalizedGoal, setPersonalizedGoal] = useState(false);
+  const [goalOverridden, setGoalOverridden] = useState(false);
   const [meals, setMeals] = useState<MealLog[]>([]);
   const [summary, setSummary] = useState<DietSummary | null>(null);
 
@@ -32,6 +35,20 @@ export function DietPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
     setMeals(mList);
     setSummary(sum);
   }
+
+  useEffect(() => {
+    if (!token || goalOverridden) return;
+    smartcareApi
+      .getMedicalProfile(token)
+      .then((prof) => {
+        const estimated = estimateCalorieTargetFromProfile(prof);
+        if (estimated) {
+          setTargetCalories(estimated);
+          setPersonalizedGoal(true);
+        }
+      })
+      .catch(() => {});
+  }, [token, goalOverridden]);
 
   useEffect(() => {
     if (!token) return;
@@ -149,14 +166,23 @@ export function DietPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
           </div>
           <div>
             <label htmlFor="diet-goal" className="block text-sm font-medium text-[var(--color-ink-muted)] mb-1">
-              Daily Goal (kcal)
+              Daily Goal (kcal){' '}
+              {personalizedGoal && (
+                <span className="ml-1 rounded-full bg-[var(--color-primary-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-primary)]">
+                  From profile
+                </span>
+              )}
             </label>
             <input
               id="diet-goal"
               type="text"
               inputMode="numeric"
               value={targetCalories}
-              onChange={(e) => setTargetCalories(Math.max(500, Number(e.target.value) || 2000))}
+              onChange={(e) => {
+                setGoalOverridden(true);
+                setPersonalizedGoal(false);
+                setTargetCalories(Math.max(500, Number(e.target.value) || 2000));
+              }}
               className="sc-input text-sm py-2 sm:w-32 font-mono-tabular"
             />
           </div>

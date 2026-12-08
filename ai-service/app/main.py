@@ -6,12 +6,13 @@ import os
 from dataclasses import asdict
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from app.gemini_client import enrich_with_gemini
 from app.ml_triage import MEDICAL_DISCLAIMER, classifier
+from app.osm_client import fetch_nearby_osm_hospitals, geocode_location
 from app.report_analyzer import analyze_report_text, extract_text_from_upload
 from app.voice_router import parse_voice_command
 
@@ -155,3 +156,20 @@ async def analyze_report_upload(
 @app.post("/api/v1/ai/voice/intent")
 def route_voice_intent(payload: VoiceCommandRequest) -> dict[str, Any]:
     return parse_voice_command(payload.transcript)
+
+
+@app.get("/api/v1/ai/locations/geocode")
+async def osm_geocode(
+    q: str = Query(..., min_length=2, max_length=160),
+    limit: int = Query(default=5, ge=1, le=8),
+) -> list[dict[str, Any]]:
+    return await geocode_location(q, limit=limit)
+
+
+@app.get("/api/v1/ai/locations/nearby-hospitals")
+async def osm_nearby_hospitals(
+    lat: float = Query(..., ge=-90.0, le=90.0),
+    lng: float = Query(..., ge=-180.0, le=180.0),
+    radiusKm: float = Query(default=15.0, ge=1.0, le=100.0),
+) -> list[dict[str, Any]]:
+    return await fetch_nearby_osm_hospitals(lat, lng, radius_km=radiusKm)

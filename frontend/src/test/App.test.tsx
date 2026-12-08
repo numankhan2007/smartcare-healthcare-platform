@@ -86,7 +86,7 @@ describe('SmartCare Frontend UI', () => {
     expect(pwdInput.type).toBe('text');
   });
 
-  it('renders nearby hospital radar schematic and filters', async () => {
+  it('renders nearby hospital OpenStreetMap view, radar toggle, and filters', async () => {
     render(
       <AuthProvider>
         <MemoryRouter initialEntries={['/hospitals']}>
@@ -97,6 +97,9 @@ describe('SmartCare Frontend UI', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: /nearby hospitals & doctors/i })).toBeInTheDocument();
     expect(await screen.findByRole('option', { name: 'Neurologist' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /openstreetmap interactive map of nearby hospitals/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /proximity radar/i }));
     expect(screen.getByRole('img', { name: /relative distance map of nearby hospitals/i })).toBeInTheDocument();
   });
 });

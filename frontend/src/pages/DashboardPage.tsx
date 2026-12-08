@@ -9,8 +9,9 @@ import {
   ShieldCheck,
   Utensils,
 } from 'lucide-react';
-import { smartcareApi } from '../lib/api';
+import { DietSummary, smartcareApi, SymptomHistoryItem } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { loadSavedReports } from '../lib/storage';
 import { MotionBackdrop } from '../components/MotionBackdrop';
 import { MedicalDisclaimer } from '../components/MedicalDisclaimer';
 
@@ -75,8 +76,11 @@ function SubtleGridAccent() {
 }
 
 export function DashboardPage() {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const [gatewayServices, setGatewayServices] = useState<Record<string, string> | null>(null);
+  const [dietSnap, setDietSnap] = useState<DietSummary | null>(null);
+  const [latestSymptom, setLatestSymptom] = useState<SymptomHistoryItem | null>(null);
+  const [caregiverCount, setCaregiverCount] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -92,6 +96,32 @@ export function DashboardPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!token || !user) {
+      setDietSnap(null);
+      setLatestSymptom(null);
+      setCaregiverCount(null);
+      return;
+    }
+    let active = true;
+    const today = new Date().toISOString().slice(0, 10);
+    Promise.allSettled([
+      smartcareApi.getDietSummary(today, 2000, token),
+      smartcareApi.getSymptomHistory(token),
+      smartcareApi.listCaregivers(token),
+    ]).then(([dietRes, symRes, cgRes]) => {
+      if (!active) return;
+      if (dietRes.status === 'fulfilled') setDietSnap(dietRes.value);
+      if (symRes.status === 'fulfilled') setLatestSymptom(symRes.value[0] ?? null);
+      if (cgRes.status === 'fulfilled') setCaregiverCount(cgRes.value.length);
+    });
+    return () => {
+      active = false;
+    };
+  }, [token, user]);
+
+  const savedReportsCount = user ? loadSavedReports(user.id).length : 0;
 
   return (
     <div className="space-y-10">
@@ -170,6 +200,47 @@ export function DashboardPage() {
           </div>
         </div>
       </section>
+
+      {/* Signed-in Cross-Module Personal Health Snapshot */}
+      {user && (
+        <section aria-label="Your personal health snapshot" className="grid gap-4 sm:grid-cols-3">
+          <Link to="/symptoms" className="sc-card p-5 space-y-1.5 no-underline hover:border-[var(--color-primary)] transition-colors">
+            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+              Latest Triage
+            </span>
+            <p className="text-lg font-semibold text-[var(--color-ink)] m-0 truncate">
+              {latestSymptom ? latestSymptom.recommendedSpecialist : 'No assessments yet'}
+            </p>
+            <p className="text-sm text-[var(--color-ink-muted)] m-0 truncate">
+              {latestSymptom ? latestSymptom.symptoms : 'Start a quick symptom check'}
+            </p>
+          </Link>
+
+          <Link to="/diet" className="sc-card p-5 space-y-1.5 no-underline hover:border-[var(--color-primary)] transition-colors">
+            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+              Today&apos;s Nutrition
+            </span>
+            <p className="text-lg font-semibold text-[var(--color-ink)] font-mono-tabular m-0">
+              {dietSnap ? `${dietSnap.totalCalories} kcal` : 'Track daily meals'}
+            </p>
+            <p className="text-sm text-[var(--color-ink-muted)] m-0">
+              {dietSnap ? `${dietSnap.mealCount} meal(s) logged today` : 'Monitor calories and macros'}
+            </p>
+          </Link>
+
+          <Link to="/caretakers" className="sc-card p-5 space-y-1.5 no-underline hover:border-[var(--color-primary)] transition-colors">
+            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+              Care &amp; Reports
+            </span>
+            <p className="text-lg font-semibold text-[var(--color-ink)] m-0">
+              {caregiverCount != null ? `${caregiverCount} Caregiver(s)` : 'Safety Network'}
+            </p>
+            <p className="text-sm text-[var(--color-ink-muted)] m-0">
+              {savedReportsCount} saved lab report(s) &middot; SOS ready
+            </p>
+          </Link>
+        </section>
+      )}
 
       {/* Core Support Modules (Architectural Hairline Grid) */}
       <section aria-labelledby="pillars-heading" className="space-y-5">

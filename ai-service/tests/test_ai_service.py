@@ -117,3 +117,63 @@ def test_classifier_top1_and_top2_benchmark() -> None:
     metrics = classifier.evaluate_leave_one_out()
     assert metrics["samples"] >= 20
     assert metrics["top1_accuracy"] >= 0.75
+
+
+def test_osm_overpass_element_parser_normalizes_hospitals() -> None:
+    from app.osm_client import _parse_overpass_elements
+
+    elements = [
+        {
+            "type": "node",
+            "id": 1001,
+            "lat": 12.975,
+            "lon": 77.601,
+            "tags": {
+                "name": "St. Martha Hospital",
+                "amenity": "hospital",
+                "emergency": "yes",
+                "addr:street": "Nrupathunga Road",
+                "addr:city": "Bengaluru",
+                "healthcare:speciality": "cardiology;neurology",
+            },
+        },
+        {
+            "type": "way",
+            "id": 2002,
+            "center": {"lat": 12.98, "lon": 77.62},
+            "tags": {"name": "Neighborhood Clinic", "amenity": "clinic"},
+        },
+    ]
+    parsed = _parse_overpass_elements(elements, 12.9716, 77.5946)
+    assert len(parsed) == 2
+    assert parsed[0]["source"] == "OSM"
+    assert parsed[0]["emergencyAvailable"] is True
+    assert "Cardiology" in parsed[0]["specialties"]
+    assert parsed[0]["distanceKm"] < parsed[1]["distanceKm"]
+
+
+def test_osm_geocode_endpoint_fallback_when_offline(monkeypatch) -> None:
+    from app import osm_client
+
+    osm_client._geocode_cache.clear()
+
+    class FailingClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, *args, **kwargs):
+            raise RuntimeError("offline")
+
+    monkeypatch.setattr(osm_client.httpx, "AsyncClient", FailingClient)
+    resp = client.get("/api/v1/ai/locations/geocode", params={"q": "Mumbai"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body) == 1
+    assert body[0]["lat"] == 19.0760
+    assert body[0]["source"] == "FALLBACK"

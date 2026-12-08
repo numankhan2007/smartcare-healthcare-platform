@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { BellRing, Check, HeartHandshake, Plus, ShieldAlert, Trash2, X } from 'lucide-react';
+import { BellRing, Check, ExternalLink, HeartHandshake, MapPin, Plus, ShieldAlert, Trash2, X } from 'lucide-react';
 import { Caregiver, smartcareApi, SosAlert } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { MotionBackdrop } from '../components/MotionBackdrop';
@@ -16,6 +16,7 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
   const [error, setError] = useState<string | null>(null);
   const [sosMessage, setSosMessage] = useState('Requesting immediate check-in assistance via SmartCare.');
   const [sosLocation, setSosLocation] = useState('Home');
+  const [sosCoords, setSosCoords] = useState<{ lat: number; lng: number } | null>(null);
 
   // Caregiver form state
   const [fullName, setFullName] = useState('');
@@ -98,7 +99,12 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
     if (!token) return;
     try {
       const res = await smartcareApi.triggerSos(
-        { message: sosMessage.trim(), locationLabel: sosLocation.trim() },
+        {
+          message: sosMessage.trim(),
+          locationLabel: sosLocation.trim(),
+          latitude: sosCoords?.lat,
+          longitude: sosCoords?.lng,
+        },
         token
       );
       setAlerts((prev) => [res.alert, ...prev]);
@@ -108,6 +114,16 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to trigger SOS alert.');
     }
+  }
+
+  function attachGpsToSos() {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition((pos) => {
+      const lat = Number(pos.coords.latitude.toFixed(4));
+      const lng = Number(pos.coords.longitude.toFixed(4));
+      setSosCoords({ lat, lng });
+      setSosLocation((prev) => (prev === 'Home' || !prev.trim() ? `GPS (${lat}, ${lng})` : prev));
+    });
   }
 
   async function resolveAlert(id: number) {
@@ -266,8 +282,21 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
                   </span>
                 </div>
                 <p className="text-xs text-[var(--color-ink-muted)] m-0">{al.message}</p>
-                <div className="flex items-center justify-between text-[11px] text-[var(--color-ink-muted)]">
-                  <span>Location: {al.locationLabel || 'Unspecified'}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-ink-muted)]">
+                  <div className="flex items-center gap-2">
+                    <span>Location: {al.locationLabel || 'Unspecified'}</span>
+                    {al.latitude != null && al.longitude != null && (
+                      <a
+                        href={`https://www.openstreetmap.org/?mlat=${al.latitude}&mlon=${al.longitude}#map=16/${al.latitude}/${al.longitude}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-[var(--color-primary)] hover:underline"
+                      >
+                        <span>Map</span>
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
                   {al.status !== 'RESOLVED' && (
                     <button
                       type="button"
@@ -422,10 +451,20 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
             SOS notifies your registered caregiver(s) immediately. For life-threatening emergencies, contact official emergency services (112 / 911).
           </p>
 
-          <div className="space-y-1">
-            <label htmlFor="sos-loc" className="block text-sm font-medium text-[var(--color-ink)]">
-              Current location note
-            </label>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="sos-loc" className="block text-sm font-medium text-[var(--color-ink)]">
+                Current location note
+              </label>
+              <button
+                type="button"
+                onClick={attachGpsToSos}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-primary)] hover:underline"
+              >
+                <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{sosCoords ? 'GPS attached' : 'Attach GPS'}</span>
+              </button>
+            </div>
             <input id="sos-loc" value={sosLocation} onChange={(e) => setSosLocation(e.target.value)} className="sc-input" />
           </div>
 
