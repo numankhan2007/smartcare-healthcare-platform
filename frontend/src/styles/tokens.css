@@ -1,91 +1,63 @@
-/* === LAYER 1: PRIMITIVES === */
+/* === SmartCare Design System Tokens (Part 9 Healthcare Blue Palette) === */
 :root {
-  --sc-slate-25: #FAFBFD;
-  --sc-slate-50: #F4F8FA;
-  --sc-slate-100: #EAF1F5;
-  --sc-slate-150: #DFE9EE;
-  --sc-slate-200: #CEDCE4;
-  --sc-slate-300: #B3C6D2;
-  --sc-slate-500: #55697C;
-  --sc-slate-600: #425568;
-  --sc-slate-800: #1D3145;
-  --sc-slate-900: #102030;
-
-  --sc-teal-50: #ECF6F7;
-  --sc-teal-100: #D3EAEF;
-  --sc-teal-600: #196473;
-  --sc-teal-700: #124E5A;
-
-  --sc-sage-50: #EEF7F2;
-  --sc-sage-100: #D5ECE0;
-  --sc-sage-600: #1F6B4F;
-
-  --sc-amber-50: #FCF6EC;
-  --sc-amber-700: #875800;
-
-  --sc-crimson-50: #FDF2F2;
-  --sc-crimson-200: #F2C4C4;
-  --sc-crimson-700: #A52222;
+  --sc-navy: #123B55;
+  --sc-blue: #1877B8;
+  --sc-blue-hover: #135F94;
+  --sc-blue-soft: #EAF4F8;
+  --sc-blue-border: #C8E2F0;
 
   --sc-white: #FFFFFF;
+  --sc-canvas: #F7FAFC;
+  --sc-slate: #263746;
+  --sc-slate-25: #F8FAFC;
+  --sc-slate-50: #F1F5F9;
+  --sc-slate-100: #E2E8F0;
+  --sc-slate-150: #CBD5E1;
+  --sc-slate-muted: #516373;
+  --sc-slate-subtle: #66788A;
+  --sc-border: #E5EAF0;
+  --sc-border-strong: #CBD5E1;
 
-  --sc-font-heading: 'Figtree', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --sc-font-body: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --sc-success: #1E6B4B;
+  --sc-success-soft: #ECF7F2;
+  --sc-warning: #945A00;
+  --sc-warning-soft: #FDF6E8;
+  --sc-danger: #B42318;
+  --sc-danger-soft: #FEF3F2;
+  --sc-danger-border: #F5C2C0;
+
+  --sc-font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --sc-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  --sc-radius-sm: 0.65rem;
-  --sc-radius-md: 0.9rem;
-  --sc-radius-lg: 1.25rem;
-  --sc-radius-full: 9999px;
+  --sc-radius-sm: 0.5rem;
+  --sc-radius-md: 0.75rem;
+  --sc-radius-lg: 1rem;
 
-  --sc-in-oklab: ;
-}
-
-@supports (background: linear-gradient(in oklab, white, black)) {
-  :root {
-    --sc-in-oklab: in oklab;
-  }
-}
-
-/* === LAYER 2: SEMANTIC === */
-:root {
-  --color-bg-start: #EEF4F7;
-  --color-bg-mid: #E8EFF3;
-  --color-bg-end: #E0EAEF;
-
-  --color-surface: #FFFFFF;
-  --color-surface-subtle: var(--sc-slate-50);
-  --color-border: rgba(16, 32, 48, 0.1);
-  --color-border-strong: rgba(16, 32, 48, 0.19);
-
-  --color-ink: var(--sc-slate-900);
-  --color-ink-secondary: var(--sc-slate-800);
-  --color-ink-muted: var(--sc-slate-600);
-  --color-ink-subtle: var(--sc-slate-500);
-
-  --color-primary: var(--sc-teal-600);
-  --color-primary-hover: var(--sc-teal-700);
-  --color-primary-soft: var(--sc-teal-50);
-  --color-primary-border: var(--sc-teal-100);
+  /* Semantic Aliases */
+  --color-navy: var(--sc-navy);
+  --color-primary: var(--sc-blue);
+  --color-primary-hover: var(--sc-blue-hover);
+  --color-primary-soft: var(--sc-blue-soft);
+  --color-primary-border: var(--sc-blue-border);
   --color-on-primary: var(--sc-white);
 
-  --color-success: var(--sc-sage-600);
-  --color-success-soft: var(--sc-sage-50);
-  --color-warning: var(--sc-amber-700);
-  --color-warning-soft: var(--sc-amber-50);
-  --color-danger: var(--sc-crimson-700);
-  --color-danger-soft: var(--sc-crimson-50);
+  --color-surface: var(--sc-white);
+  --color-bg: var(--sc-canvas);
+  --color-ink: var(--sc-slate);
+  --color-ink-secondary: var(--sc-slate);
+  --color-ink-muted: var(--sc-slate-muted);
+  --color-ink-subtle: var(--sc-slate-subtle);
+  --color-border: var(--sc-border);
+  --color-border-strong: var(--sc-border-strong);
 
-  --shadow-card: 0 1px 3px rgba(16, 32, 48, 0.05), 0 12px 28px -14px rgba(16, 32, 48, 0.11);
-  --shadow-soft: 0 4px 14px -4px rgba(16, 32, 48, 0.13);
-}
+  --color-success: var(--sc-success);
+  --color-success-soft: var(--sc-success-soft);
+  --color-warning: var(--sc-warning);
+  --color-warning-soft: var(--sc-warning-soft);
+  --color-danger: var(--sc-danger);
+  --color-danger-soft: var(--sc-danger-soft);
 
-/* === LAYER 3: COMPONENT === */
-:root {
-  --card-bg: var(--color-surface);
-  --card-border: var(--color-border);
-  --card-radius: var(--sc-radius-lg);
-  --btn-primary-bg: linear-gradient(135deg var(--sc-in-oklab), #196473 0%, #1E7068 100%);
-  --btn-primary-hover: linear-gradient(135deg var(--sc-in-oklab), #124E5A 0%, #196473 100%);
-  --input-border: rgba(16, 32, 48, 0.24);
+  --shadow-card: 0 1px 2px rgba(18, 59, 85, 0.04), 0 4px 12px -4px rgba(18, 59, 85, 0.06);
+  --shadow-soft: 0 2px 8px rgba(18, 59, 85, 0.08);
+  --input-border: #94A3B8;
 }

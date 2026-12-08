@@ -64,6 +64,11 @@ public class SecurityConfig {
                             res.setContentType(MediaType.APPLICATION_JSON_VALUE);
                             res.getWriter().write("{\"status\":401,\"error\":\"Unauthorized\",\"message\":\"Authentication is required.\"}");
                         })
+                        .accessDeniedHandler((req, res, e) -> {
+                            res.setStatus(HttpStatus.FORBIDDEN.value());
+                            res.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                            res.getWriter().write("{\"status\":403,\"error\":\"Forbidden\",\"message\":\"You do not have permission to access this resource.\"}");
+                        })
                 )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()

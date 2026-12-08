@@ -30,22 +30,22 @@ function localFallbackRoute(transcript: string): { route: string; feedback: stri
     };
   }
   if (/\b(hospital|doctor|clinic|cardiologist|neurologist|dermatologist)\b/.test(lower)) {
-    return { route: '/hospitals', feedback: 'Opening Nearby Hospital and Doctor Discovery.' };
+    return { route: '/find-care', feedback: 'Opening Nearby Hospital and Doctor Discovery.' };
   }
   if (/\b(report|lab|blood|cbc|upload)\b/.test(lower)) {
     return { route: '/reports', feedback: 'Opening Medical Report Explanation.' };
   }
   if (/\b(diet|calorie|meal|food|breakfast|lunch|dinner)\b/.test(lower)) {
-    return { route: '/diet', feedback: 'Opening Diet and Calorie Summary.' };
+    return { route: '/health-tracking', feedback: 'Opening Diet and Calorie Summary.' };
   }
   if (/\b(profile|account|history)\b/.test(lower)) {
     return { route: '/profile', feedback: 'Opening Patient Health Profile.' };
   }
   if (/\b(home|dashboard|overview)\b/.test(lower)) {
-    return { route: '/', feedback: 'Returning to SmartCare overview.' };
+    return { route: '/dashboard', feedback: 'Opening SmartCare Patient Dashboard.' };
   }
   return {
-    route: '/symptoms',
+    route: '/symptom-check',
     feedback: 'Routing to AI Symptom Assessment.',
     extracted: transcript,
   };

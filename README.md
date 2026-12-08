@@ -55,3 +55,17 @@ When running `user-service` in `dev` mode, sample accounts are seeded automatica
 - Doctor: `dr.kavya@smartcare.health` (`DOCTOR`)
 - Caregiver: `meera.caregiver@smartcare.health` (`CAREGIVER`)
 - Admin: `admin@smartcare.health` (`ADMIN`)
+
+
+## Documentation & Refactored Application Structure
+
+Technical architecture, API contract boundaries, design standards, testing results, and honest implementation status are documented under `docs/`:
+
+- [`docs/architecture.md`](docs/architecture.md) — Current microservices, AI service, database schemas, and runtime layout
+- [`docs/api-integration.md`](docs/api-integration.md) — Exact implemented HTTP endpoints vs missing backend contracts
+- [`docs/design-system.md`](docs/design-system.md) — Healthcare Blue palette (`#123B55` / `#1877B8` / `#EAF4F8`), typography, and accessibility standards
+- [`docs/security.md`](docs/security.md) — JWT session boundaries, RBAC route enforcement, and input handling
+- [`docs/frontend-structure.md`](docs/frontend-structure.md) — Frontend layout shells, shared primitives, and domain pages
+- [`docs/routes.md`](docs/routes.md) — Public, Patient, Caretaker, and Admin route map
+- [`docs/testing.md`](docs/testing.md) — Automated Vitest/Pytest results, live endpoint checks, and responsive browser verification
+- [`docs/development-status.md`](docs/development-status.md) — Per-feature status (`Tested`, `Integrated`, `Implemented`, `Blocked`) and next backend milestones

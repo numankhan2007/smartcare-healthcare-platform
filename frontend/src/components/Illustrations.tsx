@@ -1,17 +1,11 @@
-/** Custom minimal clinical SVG illustrations matching SmartCare's serene palette. */
+/** Minimal clinical SVG emblems aligned with SmartCare Deep Navy (#123B55) & Healthcare Blue (#1877B8). */
 
 export function SmartCareLogoMark({ className = 'h-8 w-8' }: { className?: string }) {
   return (
     <svg viewBox="0 0 40 40" fill="none" className={className} aria-hidden="true">
-      <defs>
-        <linearGradient id="scLogoGrad" x1="4" y1="4" x2="36" y2="36" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#196473" />
-          <stop offset="100%" stopColor="#216E52" />
-        </linearGradient>
-      </defs>
-      <rect x="2" y="2" width="36" height="36" rx="11" fill="url(#scLogoGrad)" />
+      <rect x="2" y="2" width="36" height="36" rx="10" fill="#123B55" />
       <path d="M20 11v18M11 20h18" stroke="#FFFFFF" strokeWidth="3.2" strokeLinecap="round" />
-      <circle cx="29" cy="11" r="2.6" fill="#D8ECEF" />
+      <circle cx="29" cy="11" r="2.8" fill="#1877B8" />
     </svg>
   );
 }
@@ -19,41 +13,41 @@ export function SmartCareLogoMark({ className = 'h-8 w-8' }: { className?: strin
 export function HeroClinicalVector({ className = 'w-full h-auto' }: { className?: string }) {
   return (
     <svg
-      viewBox="0 0 420 280"
+      viewBox="0 0 420 260"
       fill="none"
       role="img"
-      aria-label="Clinical navigation compass connecting symptom guidance, specialist discovery, reports, and caregiver support"
+      aria-label="Diagram connecting symptom assessment, nearby hospital search, caretaker support, and tracking"
       className={className}
     >
-      <defs>
-        <linearGradient id="ringGrad" x1="80" y1="40" x2="340" y2="240" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#196473" stopOpacity="0.22" />
-          <stop offset="100%" stopColor="#216E52" stopOpacity="0.16" />
-        </linearGradient>
-      </defs>
-      <circle cx="210" cy="140" r="106" stroke="url(#ringGrad)" strokeWidth="1.5" strokeDasharray="5 6" />
-      <circle cx="210" cy="140" r="68" stroke="#196473" strokeOpacity="0.2" strokeWidth="1.5" />
-      <circle cx="210" cy="140" r="28" fill="#EDF6F7" stroke="#196473" strokeWidth="1.75" />
-      <path d="M210 128v24M198 140h24" stroke="#196473" strokeWidth="2.8" strokeLinecap="round" />
+      <rect x="8" y="8" width="404" height="244" rx="16" fill="#FFFFFF" stroke="#E5EAF0" strokeWidth="1.5" />
+      <circle cx="210" cy="130" r="88" stroke="#EAF4F8" strokeWidth="2" />
+      <circle cx="210" cy="130" r="56" stroke="#C8E2F0" strokeWidth="1.5" strokeDasharray="4 5" />
+      <circle cx="210" cy="130" r="26" fill="#123B55" />
+      <path d="M210 119v22M199 130h22" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" />
 
-      {/* Four subtle pillar nodes */}
       <g>
-        <circle cx="116" cy="84" r="18" fill="#FFFFFF" stroke="#C3D2DC" strokeWidth="1.5" />
-        <path d="M108 84h4l2.5-5 3.5 10 2.5-5H124" stroke="#196473" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        <rect x="44" y="42" width="112" height="44" rx="10" fill="#EAF4F8" stroke="#C8E2F0" />
+        <text x="100" y="68" textAnchor="middle" fontSize="12" fontWeight="600" fill="#123B55">
+          Symptom Check
+        </text>
       </g>
       <g>
-        <circle cx="304" cy="84" r="18" fill="#FFFFFF" stroke="#C3D2DC" strokeWidth="1.5" />
-        <path d="M304 75c-4 0-7 3.2-7 7.1 0 5 7 11.4 7 11.4s7-6.4 7-11.4c0-3.9-3-7.1-7-7.1Z" stroke="#216E52" strokeWidth="1.8" />
-        <circle cx="304" cy="82" r="2.2" fill="#216E52" />
+        <rect x="264" y="42" width="112" height="44" rx="10" fill="#EAF4F8" stroke="#C8E2F0" />
+        <text x="320" y="68" textAnchor="middle" fontSize="12" fontWeight="600" fill="#123B55">
+          Find Care
+        </text>
       </g>
       <g>
-        <circle cx="116" cy="196" r="18" fill="#FFFFFF" stroke="#C3D2DC" strokeWidth="1.5" />
-        <rect x="109" y="188" width="14" height="16" rx="2" stroke="#196473" strokeWidth="1.7" />
-        <path d="M113 194h6M113 198h4" stroke="#196473" strokeWidth="1.7" strokeLinecap="round" />
+        <rect x="44" y="174" width="112" height="44" rx="10" fill="#EAF4F8" stroke="#C8E2F0" />
+        <text x="100" y="200" textAnchor="middle" fontSize="12" fontWeight="600" fill="#123B55">
+          Caretaker Support
+        </text>
       </g>
       <g>
-        <circle cx="304" cy="196" r="18" fill="#FFFFFF" stroke="#C3D2DC" strokeWidth="1.5" />
-        <path d="M297 196.5l4.2 4.2 9.8-9.4" stroke="#216E52" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <rect x="264" y="174" width="112" height="44" rx="10" fill="#EAF4F8" stroke="#C8E2F0" />
+        <text x="320" y="200" textAnchor="middle" fontSize="12" fontWeight="600" fill="#123B55">
+          Health Tracking
+        </text>
       </g>
     </svg>
   );
@@ -68,10 +62,10 @@ export function HospitalRadarSvg({
   selectedId: number | null;
   onSelect: (id: number) => void;
 }) {
-  const items = hospitals.slice(0, 6);
-  const angles = [-52, 18, 86, 148, 208, 265];
+  const items = hospitals.slice(0, 8);
+  const angles = [-52, 14, 78, 138, 198, 256, -15, 108];
   return (
-    <figure className="sc-card p-4">
+    <figure className="sc-card p-4 m-0">
       <svg
         viewBox="0 0 360 220"
         fill="none"
@@ -79,12 +73,12 @@ export function HospitalRadarSvg({
         role="img"
         aria-label="Relative distance map of nearby hospitals around your selected location"
       >
-        <rect x="0" y="0" width="360" height="220" rx="14" fill="#F4F8FA" />
-        <circle cx="180" cy="110" r="90" stroke="#D8ECEF" strokeWidth="1.5" />
-        <circle cx="180" cy="110" r="58" stroke="#D8ECEF" strokeWidth="1.5" />
-        <circle cx="180" cy="110" r="26" stroke="#C3D2DC" strokeWidth="1.2" strokeDasharray="3 3" />
-        <circle cx="180" cy="110" r="7" fill="#196473" />
-        <text x="180" y="131" textAnchor="middle" fontSize="10" fill="#4C6073">
+        <rect x="0" y="0" width="360" height="220" rx="12" fill="#EAF4F8" />
+        <circle cx="180" cy="110" r="90" stroke="#C8E2F0" strokeWidth="1.5" />
+        <circle cx="180" cy="110" r="58" stroke="#C8E2F0" strokeWidth="1.5" />
+        <circle cx="180" cy="110" r="26" stroke="#94A3B8" strokeWidth="1.2" strokeDasharray="3 3" />
+        <circle cx="180" cy="110" r="7" fill="#123B55" />
+        <text x="180" y="131" textAnchor="middle" fontSize="10" fill="#263746">
           You
         </text>
         {items.map((h, idx) => {
@@ -94,30 +88,92 @@ export function HospitalRadarSvg({
           const py = 110 + Math.sin(rad) * (72 * distRatio);
           const active = selectedId === h.id;
           return (
-            <g
-              key={h.id}
-              className="cursor-pointer"
-              onClick={() => onSelect(h.id)}
-            >
-              <line x1="180" y1="110" x2={px} y2={py} stroke="#C3D2DC" strokeWidth="1" strokeDasharray="3 3" />
+            <g key={h.id} className="cursor-pointer" onClick={() => onSelect(h.id)}>
+              <line x1="180" y1="110" x2={px} y2={py} stroke="#CBD5E1" strokeWidth="1" strokeDasharray="3 3" />
               <circle
                 cx={px}
                 cy={py}
                 r={active ? 9 : 7}
-                fill={h.emergencyAvailable ? '#216E52' : '#196473'}
+                fill={h.emergencyAvailable ? '#1E6B4B' : '#1877B8'}
                 stroke="#FFFFFF"
                 strokeWidth="2"
               />
-              <text x={px} y={py - 12} textAnchor="middle" fontSize="9.5" fontWeight="600" fill="#132233">
+              <text x={px} y={py - 12} textAnchor="middle" fontSize="9.5" fontWeight="600" fill="#123B55">
                 {h.name.split(' ').slice(0, 2).join(' ')}
               </text>
             </g>
           );
         })}
       </svg>
-      <figcaption className="mt-2 text-xs text-[var(--color-ink-muted)]">
-        Proximity schematic — green pins offer 24/7 emergency departments. Click a pin or select a facility below.
+      <figcaption className="mt-2.5 text-xs text-[var(--color-ink-muted)]">
+        Proximity schematic — green markers indicate 24/7 emergency departments. Select a pin or facility card.
       </figcaption>
     </figure>
+  );
+}
+
+
+export function FacilityCardGraphic({
+  facilityType = 'Hospital',
+  emergency = false,
+  verified = false,
+}: {
+  facilityType?: string;
+  emergency?: boolean;
+  verified?: boolean;
+}) {
+  if (verified) {
+    return (
+      <div className="relative h-36 w-full overflow-hidden bg-[var(--color-primary-soft)] border-b border-[var(--color-border)]">
+        <img
+          src="/images/hospital-compass.webp"
+          alt={`${facilityType} campus preview`}
+          className="h-full w-full object-cover object-center"
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#123B55]/35 via-transparent to-transparent" />
+      </div>
+    );
+  }
+
+  const accent = facilityType === 'Pharmacy' ? '#0E7490' : emergency ? '#1E6B4B' : '#1877B8';
+  return (
+    <div className="relative h-28 w-full overflow-hidden bg-[#EAF4F8] border-b border-[var(--color-border)] flex items-center justify-center">
+      <svg viewBox="0 0 320 112" fill="none" className="h-full w-full" aria-hidden="true">
+        <rect width="320" height="112" fill="#EAF4F8" />
+        <rect x="44" y="28" width="232" height="84" rx="8" fill="#FFFFFF" stroke="#C8E2F0" />
+        <rect x="130" y="16" width="60" height="96" rx="6" fill="#FFFFFF" stroke={accent} strokeWidth="1.5" />
+        <path d="M160 28v16M152 36h16" stroke={accent} strokeWidth="3" strokeLinecap="round" />
+        <rect x="64" y="46" width="24" height="16" rx="3" fill="#EAF4F8" />
+        <rect x="96" y="46" width="24" height="16" rx="3" fill="#EAF4F8" />
+        <rect x="200" y="46" width="24" height="16" rx="3" fill="#EAF4F8" />
+        <rect x="232" y="46" width="24" height="16" rx="3" fill="#EAF4F8" />
+        <rect x="64" y="72" width="24" height="16" rx="3" fill="#EAF4F8" />
+        <rect x="96" y="72" width="24" height="16" rx="3" fill="#EAF4F8" />
+        <rect x="200" y="72" width="24" height="16" rx="3" fill="#EAF4F8" />
+        <rect x="232" y="72" width="24" height="16" rx="3" fill="#EAF4F8" />
+        <rect x="148" y="80" width="24" height="32" rx="3" fill={accent} />
+      </svg>
+    </div>
+  );
+}
+
+export function DoctorPortraitBadge({ name }: { name: string }) {
+  const parts = name.replace(/^Dr\.?\s+/i, '').trim().split(/\s+/);
+  const initials = parts
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('') || 'DR';
+  return (
+    <div
+      className="relative inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[var(--color-primary-border)] bg-gradient-to-br from-[#EAF4F8] to-[#FFFFFF] text-base font-semibold text-[var(--color-navy)] shadow-xs"
+      aria-hidden="true"
+    >
+      <span>{initials}</span>
+      <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-[#1877B8]">
+        <svg viewBox="0 0 12 12" fill="none" className="h-3 w-3">
+          <path d="M6 2.5v7M2.5 6h7" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      </span>
+    </div>
   );
 }

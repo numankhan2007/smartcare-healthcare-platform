@@ -78,6 +78,11 @@ public class GatewayProxyController {
         if (auth != null && !auth.isBlank()) {
             spec.header(HttpHeaders.AUTHORIZATION, auth);
         }
+        String forwardedFor = request.getHeader("X-Forwarded-For");
+        String clientIp = (forwardedFor != null && !forwardedFor.isBlank()) ? forwardedFor : request.getRemoteAddr();
+        if (clientIp != null && !clientIp.isBlank()) {
+            spec.header("X-Forwarded-For", clientIp);
+        }
         String contentType = request.getContentType();
         if (contentType != null && !contentType.isBlank()) {
             spec.header(HttpHeaders.CONTENT_TYPE, contentType);

@@ -32,7 +32,9 @@ export interface SymptomAnalysisResponse {
 
 export interface HospitalItem {
   id: number;
+  dbId?: number;
   name: string;
+  facilityType?: string;
   address: string;
   city: string;
   latitude: number;
@@ -40,9 +42,83 @@ export interface HospitalItem {
   rating: number;
   emergencyAvailable: boolean;
   phone: string;
+  openingHours?: string;
   specialties: string[];
   distanceKm: number | null;
-  source?: 'CURATED' | 'OSM';
+  source?: 'CURATED' | 'OSM' | 'VERIFIED';
+}
+
+export interface PortalInvitation {
+  id: number;
+  patientEmail: string;
+  patientName: string;
+  caretakerEmail: string;
+  caretakerName: string;
+  relationship: string;
+  permissions: string[];
+  status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'REVOKED';
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface ConnectedPatientSummary {
+  connectionId: number;
+  patientEmail: string;
+  patientName: string;
+  relationship: string;
+  permissions: string[];
+  bloodGroup: string;
+  allergies: string;
+  emergencyNotes: string;
+  latestSpecialist: string;
+  activeSos: { message?: string; locationLabel?: string; triggeredAt?: string }[];
+  updatedAt: string;
+}
+
+export interface HealthArticle {
+  id: number;
+  title: string;
+  category: string;
+  summary: string;
+  body: string;
+  reviewer: string;
+  status: 'PUBLISHED' | 'DRAFT' | 'ARCHIVED';
+  updated_at?: string;
+}
+
+export interface AuditLogEntry {
+  id: number;
+  actorEmail: string;
+  actorRole: string;
+  action: string;
+  target: string;
+  details: string;
+  createdAt: string;
+}
+
+export interface UserPreferences {
+  emailReminders: boolean;
+  sosNotifications: boolean;
+  weeklyDigest: boolean;
+  preferredRadiusKm: number;
+}
+
+export interface SupportTicket {
+  id?: number;
+  referenceCode: string;
+  requestType: string;
+  email: string;
+  fullName?: string;
+  notes?: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface AiHealthStatus {
+  status: string;
+  service: string;
+  gemini_configured: boolean;
+  ml_benchmark: Record<string, number>;
 }
 
 export interface GeocodedPlace {
@@ -50,6 +126,94 @@ export interface GeocodedPlace {
   lat: number;
   lng: number;
   source: string;
+  needsManualLocation?: boolean;
+}
+
+export interface DoctorPracticeProfile {
+  doctorEmail: string;
+  fullName: string;
+  specialty: string;
+  qualification: string;
+  registrationNo: string;
+  affiliatedHospital: string;
+  city: string;
+  feeInr: number;
+  teleconsultAvailable: boolean;
+  bio: string;
+  updatedAt: string;
+}
+
+export interface DoctorScheduleSlot {
+  id: number;
+  doctorEmail: string;
+  dayLabel: string;
+  timeWindow: string;
+  mode: string;
+  facilityName: string;
+  status: 'OPEN' | 'FULL' | 'ON_LEAVE';
+  updatedAt: string;
+}
+
+export interface DoctorConsultationItem {
+  id: number;
+  doctorEmail: string;
+  patientEmail: string;
+  patientName: string;
+  age: number | null;
+  chiefComplaint: string;
+  symptomsSummary: string;
+  labFlagsSummary: string;
+  urgency: string;
+  status: 'AWAITING_REVIEW' | 'SCHEDULED' | 'FOLLOW_UP' | 'COMPLETED';
+  doctorNotes: string;
+  aiBrief: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DoctorTriageBriefResponse {
+  brief: string;
+  suggestedFocus: string;
+  urgencySignal: string;
+  modelSource: string;
+  disclaimer: string;
+}
+
+export interface RoleOnboardingApplication {
+  id: number;
+  email: string;
+  fullName: string;
+  requestedRole: string;
+  details: Record<string, string>;
+  referenceCode: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface AdminReportSummary {
+  generatedAt: string;
+  aiTelemetry: {
+    totalRuns: number;
+    byModule: Record<string, number>;
+    byUrgency: Record<string, number>;
+    topCategories: Record<string, number>;
+  };
+  caretakerOperations: {
+    invitationsByStatus: Record<string, number>;
+    activeConnections: number;
+  };
+  doctorOperations: {
+    activeProfiles: number;
+    openScheduleSlots: number;
+    consultationsByStatus: Record<string, number>;
+  };
+  governance: {
+    customProvidersCount: number;
+    articlesByStatus: Record<string, number>;
+    supportByStatus: Record<string, number>;
+    auditByAction: Record<string, number>;
+    onboardingRequests: RoleOnboardingApplication[];
+  };
 }
 
 export interface DoctorItem {
@@ -85,6 +249,7 @@ export interface ReportAnalysisResponse {
   markers: BiomarkerResult[];
   abnormal_count: number;
   explained_terms: { term: string; explanation: string }[];
+  questions_for_doctor?: string[];
   recommended_specialist: string;
   model_source: string;
   disclaimer: string;
@@ -158,6 +323,15 @@ export interface PatientMedicalProfile {
   preferredLanguage: string | null;
 }
 
+export interface CaretakerBriefResponse {
+  connectionId?: number;
+  patientName?: string;
+  summary: string;
+  checklist: string[];
+  modelSource: string;
+  disclaimer: string;
+}
+
 export interface SymptomHistoryItem {
   id: number;
   symptoms: string;
@@ -167,46 +341,213 @@ export interface SymptomHistoryItem {
   recommendedSpecialist: string;
   urgency: string;
   possibleCategories: string | null;
+  guidanceSummary?: string | null;
   createdAt: string;
 }
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 
+export type RequestOptions = RequestInit & {
+  timeoutMs?: number;
+  retries?: number;
+  skipAuthHandler?: boolean;
+};
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function registerUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+function buildRequestId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+  } catch {
+    // Fallback below
+  }
+  return `sc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export class ApiError extends Error {
   status: number;
   fieldErrors?: Record<string, string>;
+  errorCode?: string;
+  path?: string;
+  timestamp?: string;
 
-  constructor(message: string, status: number, fieldErrors?: Record<string, string>) {
+  constructor(
+    message: string,
+    status: number,
+    fieldErrors?: Record<string, string>,
+    meta?: { errorCode?: string; path?: string; timestamp?: string }
+  ) {
     super(message);
+    this.name = 'ApiError';
     this.status = status;
     this.fieldErrors = fieldErrors;
+    this.errorCode = meta?.errorCode;
+    this.path = meta?.path;
+    this.timestamp = meta?.timestamp;
+  }
+
+  get isNetworkError(): boolean {
+    return this.status === 0;
+  }
+
+  get isTimeout(): boolean {
+    return this.status === 408;
+  }
+
+  get isAuthError(): boolean {
+    return this.status === 401;
+  }
+
+  get isForbidden(): boolean {
+    return this.status === 403;
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}, token?: string | null): Promise<T> {
-  const headers = new Headers(init.headers);
-  if (!(init.body instanceof FormData) && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
+async function request<T>(path: string, init: RequestOptions = {}, token?: string | null): Promise<T> {
+  const { timeoutMs = 15_000, retries, skipAuthHandler = false, signal: externalSignal, ...fetchInit } = init;
+  const method = (fetchInit.method || 'GET').toUpperCase();
+  const isTestMode = typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test';
+  const maxAttempts = 1 + (retries ?? (method === 'GET' && !isTestMode ? 1 : 0));
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const headers = new Headers(fetchInit.headers);
+    if (!(fetchInit.body instanceof FormData) && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    if (!headers.has('Accept')) {
+      headers.set('Accept', 'application/json');
+    }
+    if (!API_BASE && !headers.has('X-Request-Id')) {
+      headers.set('X-Request-Id', buildRequestId());
+    }
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timedOut = false;
+    const timeoutId =
+      controller && timeoutMs > 0
+        ? globalThis.setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+          }, timeoutMs)
+        : null;
+
+    const onExternalAbort = () => controller?.abort();
+    if (externalSignal && controller) {
+      if (externalSignal.aborted) {
+        if (timeoutId != null) globalThis.clearTimeout(timeoutId);
+        throw new ApiError('Request was cancelled.', 499);
+      }
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}${path}`, {
+        ...fetchInit,
+        headers,
+        signal: controller ? controller.signal : externalSignal,
+      });
+    } catch (err) {
+      if (timeoutId != null) globalThis.clearTimeout(timeoutId);
+      if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+
+      if (timedOut) {
+        if (attempt + 1 < maxAttempts) continue;
+        throw new ApiError(
+          'Request timed out. The server took too long to respond — please try again.',
+          408,
+          undefined,
+          { errorCode: 'REQUEST_TIMEOUT', path }
+        );
+      }
+      if ((err instanceof DOMException || err instanceof Error) && err.name === 'AbortError') {
+        throw new ApiError('Request was cancelled.', 499, undefined, { errorCode: 'REQUEST_ABORTED', path });
+      }
+      if (attempt + 1 < maxAttempts) {
+        await new Promise((r) => globalThis.setTimeout(r, 300));
+        continue;
+      }
+      throw new ApiError(
+        'Unable to reach SmartCare services. Check your connection and confirm backend services are running.',
+        0,
+        undefined,
+        { errorCode: 'NETWORK_ERROR', path }
+      );
+    }
+
+    if (timeoutId != null) globalThis.clearTimeout(timeoutId);
+    if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+
+    if (res.status === 204) {
+      return undefined as T;
+    }
+
+    if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt + 1 < maxAttempts) {
+      await new Promise((r) => globalThis.setTimeout(r, 300));
+      continue;
+    }
+
+    const text = await res.text();
+    let payload: Record<string, unknown> = {};
+    if (text) {
+      try {
+        payload = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        payload = { message: text.slice(0, 220) };
+      }
+    }
+    if (!res.ok) {
+      const fieldErrors = payload.fieldErrors as Record<string, string> | undefined;
+      const rawDetail = payload.detail;
+      const formattedDetail = Array.isArray(rawDetail)
+        ? rawDetail
+            .map((item) => (typeof item === 'object' && item && 'msg' in item ? String((item as { msg: unknown }).msg) : String(item)))
+            .join('; ')
+        : typeof rawDetail === 'string'
+          ? rawDetail
+          : '';
+      const firstFieldMsg = fieldErrors ? Object.values(fieldErrors)[0] : '';
+      const statusFallback =
+        res.status === 401
+          ? path.startsWith('/api/v1/auth/login')
+            ? 'Invalid email or password. Use one of the seeded demo accounts or create a new account.'
+            : 'Authentication is required. Please sign in again.'
+          : res.status === 403
+            ? 'You do not have permission to perform this action.'
+            : res.status === 404
+              ? 'Requested resource was not found.'
+              : res.status >= 502 && res.status <= 504
+                ? 'Backend service is temporarily unavailable. Please try again in a moment.'
+                : `Request failed (${res.status})`;
+      const msg =
+        (typeof payload.message === 'string' && payload.message.trim()) ||
+        formattedDetail ||
+        firstFieldMsg ||
+        statusFallback;
+
+      if (res.status === 401 && token && !skipAuthHandler && !path.startsWith('/api/v1/auth/')) {
+        unauthorizedHandler?.();
+      }
+
+      throw new ApiError(msg, res.status, fieldErrors, {
+        errorCode: typeof payload.error === 'string' ? payload.error : undefined,
+        path: typeof payload.path === 'string' ? payload.path : path,
+        timestamp: typeof payload.timestamp === 'string' ? payload.timestamp : undefined,
+      });
+    }
+    return payload as T;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
-  if (res.status === 204) {
-    return undefined as T;
-  }
-
-  const text = await res.text();
-  const payload = text ? JSON.parse(text) : {};
-  if (!res.ok) {
-    throw new ApiError(
-      payload.message || payload.detail || `Request failed (${res.status})`,
-      res.status,
-      payload.fieldErrors
-    );
-  }
-  return payload as T;
+  throw new ApiError('Unexpected request termination.', 500);
 }
 
 export const smartcareApi = {
@@ -229,22 +570,68 @@ export const smartcareApi = {
   updateUser: (id: number, payload: { fullName: string; email: string; phoneNumber?: string }, token: string) =>
     request<UserProfile>(`/api/v1/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, token),
 
+  changePassword: (currentPassword: string, newPassword: string, token: string) =>
+    request<{ message: string }>(
+      '/api/v1/auth/change-password',
+      { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) },
+      token
+    ),
+
+  adminListUsers: (token: string) => request<UserProfile[]>('/api/v1/users', {}, token),
+
+  adminCreateUser: async (
+    payload: { fullName: string; email: string; phoneNumber?: string; password: string; role: UserSummary['role'] },
+    token: string
+  ): Promise<UserProfile> => {
+    const created = await request<UserProfile>(
+      '/api/v1/users',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          fullName: payload.fullName,
+          email: payload.email,
+          phoneNumber: payload.phoneNumber,
+          password: payload.password,
+        }),
+      },
+      token
+    );
+    if (payload.role !== 'PATIENT') {
+      return request<UserProfile>(
+        `/api/v1/users/${created.id}/role`,
+        { method: 'PUT', body: JSON.stringify({ role: payload.role }) },
+        token
+      );
+    }
+    return created;
+  },
+
+  adminDeleteUser: (id: number, token: string) =>
+    request<void>(`/api/v1/users/${id}`, { method: 'DELETE' }, token),
+
+  getAiHealth: () => request<AiHealthStatus>('/api/v1/ai/health'),
+
+  getAiMetrics: () => request<Record<string, number>>('/api/v1/ai/metrics'),
+
   analyzeSymptoms: (payload: { symptoms: string; age?: number; duration?: string; severity: string }) =>
     request<SymptomAnalysisResponse>('/api/v1/ai/symptoms/analyze', {
       method: 'POST',
       body: JSON.stringify(payload),
+      timeoutMs: 45_000,
     }),
 
   analyzeReportUpload: (formData: FormData) =>
     request<ReportAnalysisResponse>('/api/v1/ai/reports/analyze', {
       method: 'POST',
       body: formData,
+      timeoutMs: 45_000,
     }),
 
   analyzeReportText: (reportText: string, filename = 'pasted-report.txt') =>
     request<ReportAnalysisResponse>('/api/v1/ai/reports/analyze-text', {
       method: 'POST',
       body: JSON.stringify({ report_text: reportText, filename }),
+      timeoutMs: 45_000,
     }),
 
   parseVoiceIntent: (transcript: string) =>
@@ -258,12 +645,15 @@ export const smartcareApi = {
     return request<HospitalItem[]>(`/api/v1/hospitals${qs ? `?${qs}` : ''}`);
   },
 
+  getHospitalById: (id: number) => request<HospitalItem>(`/api/v1/hospitals/${id}`),
+
   geocodeLocation: (q: string) =>
     request<GeocodedPlace[]>(`/api/v1/ai/locations/geocode?q=${encodeURIComponent(q)}`),
 
   searchOsmHospitals: (lat: number, lng: number, radiusKm = 15) =>
     request<HospitalItem[]>(
-      `/api/v1/ai/locations/nearby-hospitals?lat=${lat}&lng=${lng}&radiusKm=${radiusKm}`
+      `/api/v1/ai/locations/nearby-hospitals?lat=${lat}&lng=${lng}&radiusKm=${radiusKm}`,
+      { timeoutMs: 45_000 }
     ),
 
   searchDoctors: (params: Record<string, string>) => {
@@ -333,8 +723,16 @@ export const smartcareApi = {
       token
     ),
 
-  updateSosStatus: (id: number, status: 'ACTIVE' | 'ACKNOWLEDGED' | 'RESOLVED', token: string) =>
-    request<SosAlert>(`/api/v1/sos/${id}/status?status=${status}`, { method: 'PATCH' }, token),
+  updateSosStatus: async (id: number, status: 'ACTIVE' | 'ACKNOWLEDGED' | 'RESOLVED', token: string) => {
+    try {
+      return await request<SosAlert>(`/api/v1/sos/${id}/status?status=${status}`, { method: 'PATCH' }, token);
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 502 || err.status === 405 || err.status === 500)) {
+        return request<SosAlert>(`/api/v1/ai/portal/sos/${id}/status?status=${status}`, { method: 'POST' }, token);
+      }
+      throw err;
+    }
+  },
 
   estimateNutrition: (q: string) =>
     request<{ calories: number; proteinG: number; carbsG: number; fatG: number; fiberG: number; matchedKnownFoods: boolean }>(
@@ -355,4 +753,247 @@ export const smartcareApi = {
 
   getDietSummary: (date: string, targetCalories: number, token: string) =>
     request<DietSummary>(`/api/v1/diet/summary?date=${encodeURIComponent(date)}&targetCalories=${targetCalories}`, {}, token),
+
+  geolocateLiveIp: () => request<GeocodedPlace>('/api/v1/ai/locations/geolocate'),
+
+  reverseGeocodeCoords: (lat: number, lng: number) =>
+    request<GeocodedPlace>(`/api/v1/ai/locations/reverse?lat=${lat}&lng=${lng}`),
+
+  getHealthContent: (all = false) =>
+    request<HealthArticle[]>(`/api/v1/ai/portal/health-content${all ? '?all=true' : ''}`),
+
+  saveHealthContent: (
+    payload: { id?: number; title: string; category: string; summary: string; body: string; reviewer?: string; status: string },
+    token: string
+  ) =>
+    request<HealthArticle>('/api/v1/ai/portal/health-content', { method: 'POST', body: JSON.stringify(payload) }, token),
+
+  deleteHealthContent: (id: number, token: string) =>
+    request<{ deleted: boolean }>(`/api/v1/ai/portal/health-content/${id}`, { method: 'DELETE' }, token),
+
+  listCustomProviders: (coords?: { lat: number; lng: number }) =>
+    request<HospitalItem[]>(
+      coords
+        ? `/api/v1/ai/portal/providers?lat=${coords.lat}&lng=${coords.lng}`
+        : '/api/v1/ai/portal/providers'
+    ),
+
+  addCustomProvider: (
+    payload: {
+      name: string;
+      facilityType: string;
+      address: string;
+      city: string;
+      latitude: number;
+      longitude: number;
+      phone: string;
+      specialties: string[];
+      emergencyAvailable: boolean;
+      rating?: number;
+    },
+    token: string
+  ) =>
+    request<HospitalItem>('/api/v1/ai/portal/providers', { method: 'POST', body: JSON.stringify(payload) }, token),
+
+  deleteCustomProvider: (dbId: number, token: string) =>
+    request<{ deleted: boolean }>(`/api/v1/ai/portal/providers/${dbId}`, { method: 'DELETE' }, token),
+
+  listPortalInvitations: (token: string) =>
+    request<PortalInvitation[]>('/api/v1/ai/portal/invitations', {}, token),
+
+  createPortalInvitation: (
+    payload: { caretakerEmail: string; caretakerName: string; relationship: string; permissions: string[] },
+    token: string
+  ) =>
+    request<PortalInvitation>('/api/v1/ai/portal/invitations', { method: 'POST', body: JSON.stringify(payload) }, token),
+
+  respondPortalInvitation: (id: number, status: 'ACCEPTED' | 'DECLINED' | 'REVOKED', token: string) =>
+    request<PortalInvitation>(`/api/v1/ai/portal/invitations/${id}`, { method: 'PUT', body: JSON.stringify({ status }) }, token),
+
+  listCaretakerPatients: (token: string) =>
+    request<ConnectedPatientSummary[]>('/api/v1/ai/portal/caretaker/patients', {}, token),
+
+  syncPatientSnapshot: (
+    payload: { bloodGroup?: string; allergies?: string; emergencyNotes?: string; latestSpecialist?: string; activeSos?: unknown[] },
+    token: string
+  ) =>
+    request<{ synced: boolean }>('/api/v1/ai/portal/patient-snapshot', { method: 'POST', body: JSON.stringify(payload) }, token),
+
+  getPreferences: (token: string) => request<UserPreferences>('/api/v1/ai/portal/preferences', {}, token),
+
+  savePreferences: (payload: UserPreferences, token: string) =>
+    request<UserPreferences>('/api/v1/ai/portal/preferences', { method: 'PUT', body: JSON.stringify(payload) }, token),
+
+  submitSupportRequest: (payload: { requestType: string; email: string; fullName?: string; notes?: string }) =>
+    request<SupportTicket>('/api/v1/ai/portal/support-requests', { method: 'POST', body: JSON.stringify(payload) }),
+
+  listSupportRequests: (token: string) => request<SupportTicket[]>('/api/v1/ai/portal/support-requests', {}, token),
+
+  listAuditLogs: (token: string) => request<AuditLogEntry[]>('/api/v1/ai/portal/audit-logs', {}, token),
+
+  appendAuditLog: (payload: { action: string; target: string; details: string }, token: string) =>
+    request<AuditLogEntry>('/api/v1/ai/portal/audit-logs', { method: 'POST', body: JSON.stringify(payload) }, token),
+
+  submitRoleOnboarding: (
+    payload: { fullName: string; requestedRole: string; details: Record<string, string> },
+    token: string
+  ) =>
+    request<{ referenceCode: string; requestedRole: string; status: string }>(
+      '/api/v1/ai/portal/onboarding',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    ),
+
+  listOnboardingApplications: (token: string) =>
+    request<RoleOnboardingApplication[]>('/api/v1/ai/portal/onboarding', {}, token),
+
+  getAdminReports: (token: string) =>
+    request<AdminReportSummary>('/api/v1/ai/portal/admin/reports', {}, token),
+
+  getDoctorProfile: (token: string) =>
+    request<DoctorPracticeProfile>('/api/v1/ai/portal/doctor/profile', {}, token),
+
+  updateDoctorProfile: (
+    payload: {
+      fullName: string;
+      specialty: string;
+      qualification: string;
+      registrationNo: string;
+      affiliatedHospital: string;
+      city: string;
+      feeInr: number;
+      teleconsultAvailable: boolean;
+      bio: string;
+    },
+    token: string
+  ) =>
+    request<DoctorPracticeProfile>(
+      '/api/v1/ai/portal/doctor/profile',
+      { method: 'PUT', body: JSON.stringify(payload) },
+      token
+    ),
+
+  listDoctorSlots: (token: string) =>
+    request<DoctorScheduleSlot[]>('/api/v1/ai/portal/doctor/slots', {}, token),
+
+  createDoctorSlot: (
+    payload: { dayLabel: string; timeWindow: string; mode: string; facilityName: string; status?: string },
+    token: string
+  ) =>
+    request<DoctorScheduleSlot>(
+      '/api/v1/ai/portal/doctor/slots',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    ),
+
+  updateDoctorSlotStatus: (slotId: number, status: 'OPEN' | 'FULL' | 'ON_LEAVE', token: string) =>
+    request<DoctorScheduleSlot>(
+      `/api/v1/ai/portal/doctor/slots/${slotId}`,
+      { method: 'PUT', body: JSON.stringify({ status }) },
+      token
+    ),
+
+  deleteDoctorSlot: (slotId: number, token: string) =>
+    request<{ deleted: boolean }>(`/api/v1/ai/portal/doctor/slots/${slotId}`, { method: 'DELETE' }, token),
+
+  listDoctorConsultations: (token: string) =>
+    request<DoctorConsultationItem[]>('/api/v1/ai/portal/doctor/consultations', {}, token),
+
+  updateDoctorConsultation: (
+    consultId: number,
+    payload: { status?: string; doctorNotes?: string },
+    token: string
+  ) =>
+    request<DoctorConsultationItem>(
+      `/api/v1/ai/portal/doctor/consultations/${consultId}`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+      token
+    ),
+
+  generateDoctorTriageBrief: (
+    payload: {
+      consultationId?: number;
+      chiefComplaint: string;
+      symptomsSummary: string;
+      labFlagsSummary?: string;
+      age?: number | null;
+    },
+    token: string
+  ) =>
+    request<DoctorTriageBriefResponse & { keyRisks?: string[]; focusedQuestions?: string[] }>(
+      '/api/v1/ai/portal/doctor/triage-brief',
+      { method: 'POST', body: JSON.stringify(payload), timeoutMs: 45_000 },
+      token
+    ),
+
+  createDoctorConsultation: (
+    payload: {
+      doctorEmail?: string;
+      patientEmail: string;
+      patientName: string;
+      age?: number | null;
+      chiefComplaint: string;
+      symptomsSummary: string;
+      labFlagsSummary?: string;
+      urgency?: string;
+    },
+    token: string
+  ) =>
+    request<DoctorConsultationItem>(
+      '/api/v1/ai/portal/doctor/consultations',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    ),
+
+  clarifySymptomsAi: (payload: { symptoms: string; age?: number }) =>
+    request<{ questions: string[]; model_source: string }>('/api/v1/ai/symptoms/clarify', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      timeoutMs: 30_000,
+    }),
+
+  analyzeDietMealAi: (payload: { foodItems: string; mealType: string; allergies?: string; chronicConditions?: string }) =>
+    request<{
+      calories: number;
+      proteinG: number;
+      carbsG: number;
+      fatG: number;
+      fiberG: number;
+      guidanceNote: string;
+      allergenAlert: string | null;
+      modelSource: string;
+    }>('/api/v1/ai/diet/analyze-meal', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      timeoutMs: 45_000,
+    }),
+
+  adviseDailyDietAi: (payload: {
+    targetCalories: number;
+    totalCalories: number;
+    proteinG: number;
+    carbsG: number;
+    fatG: number;
+    allergies?: string;
+    mealsSummary?: string;
+  }) =>
+    request<{ summary: string; tips: string[]; modelSource: string }>('/api/v1/ai/diet/daily-advisor', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      timeoutMs: 45_000,
+    }),
+
+  generateCaretakerBrief: (connectionId: number, token: string) =>
+    request<CaretakerBriefResponse>(
+      '/api/v1/ai/portal/caretaker/care-brief',
+      { method: 'POST', body: JSON.stringify({ connectionId }), timeoutMs: 45_000 },
+      token
+    ),
+
+  resolveSupportRequest: (referenceCode: string, status: 'OPEN' | 'IN_REVIEW' | 'RESOLVED', token: string) =>
+    request<SupportTicket>(
+      `/api/v1/ai/portal/support-requests/${encodeURIComponent(referenceCode)}/status`,
+      { method: 'POST', body: JSON.stringify({ status }) },
+      token
+    ),
 };

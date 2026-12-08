@@ -2,6 +2,16 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "$ROOT_DIR/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$ROOT_DIR/.env"
+  set +a
+fi
+# Local dev mode runs Spring Boot services against embedded H2 schemas unless external DB is explicitly requested.
+if [[ "${SPRING_PROFILES_ACTIVE:-dev}" == "dev" && "${SMARTCARE_USE_EXTERNAL_DB:-0}" != "1" ]]; then
+  unset DB_URL DB_USERNAME DB_PASSWORD
+fi
 LOG_DIR="${SMARTCARE_LOG_DIR:-/tmp/smartcare-logs}"
 mkdir -p "$LOG_DIR"
 
@@ -43,7 +53,7 @@ start_jar "patient-service" 8082
 start_jar "hospital-service" 8083
 start_jar "caretaker-service" 8084
 start_jar "health-service" 8085
-start_jar "api-gateway" 8080
+SPRING_SERVLET_MULTIPART_ENABLED=false start_jar "api-gateway" 8080
 
 echo "[SmartCare] Starting ai-service on :8000..."
 (

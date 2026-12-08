@@ -44,11 +44,21 @@ RED_FLAG_PATTERNS: list[tuple[re.Pattern[str], str, str]] = [
         "Neurologist",
     ),
     (
-        re.compile(r"\b(uncontrolled bleeding|vomiting blood|coughing blood|severe allergic reaction|anaphylaxis)\b", re.I),
+        re.compile(r"\b(uncontrolled bleeding|vomiting blood|coughing blood|severe allergic reaction|anaphylaxis|throat swelling)\b", re.I),
         "Acute emergency bleeding or severe systemic reaction reported.",
         "General Physician",
     ),
+    (
+        re.compile(r"\b(suicid(?:al|e)|self-harm|end my life)\b", re.I),
+        "Acute mental health safety crisis reported.",
+        "Psychiatrist",
+    ),
 ]
+
+NEGATION_BEFORE_RE = re.compile(
+    r"(?:\b(?:no|not|without|denies?|denied|never|absent|negative\s+for|ruled\s+out)\s+(?:\w+\s+){0,2})$",
+    re.I,
+)
 
 SPECIALIST_GUIDANCE: dict[str, dict[str, Any]] = {
     "Neurologist": {
@@ -169,6 +179,7 @@ class SymptomClassifier:
         self.class_names: list[str] = []
         self.class_centroids: np.ndarray = np.array([])
         self.category_by_specialist: dict[str, list[str]] = defaultdict(list)
+        self._loo_metrics_cache: dict[str, float] | None = None
         self._fit()
 
     @staticmethod
@@ -221,7 +232,11 @@ class SymptomClassifier:
     def predict_scores(self, symptom_text: str) -> list[tuple[str, float]]:
         vec = self._vectorize_tokens(tokenize(symptom_text))
         if np.linalg.norm(vec) == 0:
-            return [("General Physician", 0.55)]
+            fallback = [("General Physician", 0.55)]
+            for spec in self.class_names:
+                if spec != "General Physician" and len(fallback) < 4:
+                    fallback.append((spec, 0.15))
+            return fallback
         sims = self.class_centroids @ vec
         # Temperature-scaled softmax for well-calibrated probabilities
         logits = sims * 6.0
@@ -235,7 +250,9 @@ class SymptomClassifier:
         return ranked
 
     def evaluate_leave_one_out(self) -> dict[str, float]:
-        """Compute leave-one-out top-1 and top-2 accuracy across the benchmark set."""
+        """Compute (and cache) leave-one-out top-1 and top-2 accuracy across the benchmark set."""
+        if self._loo_metrics_cache is not None:
+            return self._loo_metrics_cache
         top1_hits = 0
         top2_hits = 0
         total = len(self.samples)
@@ -248,11 +265,12 @@ class SymptomClassifier:
                 top1_hits += 1
             if any(spec == target for spec, _ in ranked[:2]):
                 top2_hits += 1
-        return {
+        self._loo_metrics_cache = {
             "samples": float(total),
             "top1_accuracy": round(top1_hits / total, 4),
             "top2_accuracy": round(top2_hits / total, 4),
         }
+        return self._loo_metrics_cache
 
     def analyze(
         self,
@@ -265,15 +283,25 @@ class SymptomClassifier:
         top_specialist, top_prob = ranked[0]
 
         red_flag_warning: str | None = None
+        matched_warnings: list[str] = []
+        primary_override: str | None = None
         for pattern, warning, override_spec in RED_FLAG_PATTERNS:
-            if pattern.search(symptoms):
-                red_flag_warning = (
-                    f"{warning} Seek immediate emergency medical attention or contact local "
-                    "emergency services (112 / 911) if symptoms are sudden or worsening."
-                )
-                top_specialist = override_spec
-                top_prob = max(top_prob, 0.85)
-                break
+            for m in pattern.finditer(symptoms):
+                prefix = symptoms[: m.start()]
+                if NEGATION_BEFORE_RE.search(prefix):
+                    continue
+                if warning not in matched_warnings:
+                    matched_warnings.append(warning)
+                if primary_override is None:
+                    primary_override = override_spec
+
+        if matched_warnings and primary_override:
+            red_flag_warning = (
+                f"{' '.join(matched_warnings)} Seek immediate emergency medical attention or contact local "
+                "emergency services (112 / 911) if symptoms are sudden or worsening."
+            )
+            top_specialist = primary_override
+            top_prob = max(top_prob, 0.85)
 
         sev_norm = severity.strip().upper()
         if red_flag_warning or sev_norm == "CRITICAL":

@@ -29,6 +29,28 @@ class BiomarkerSpec:
     patterns: tuple[re.Pattern[str], ...]
 
 
+NUM_PART = r"(\d[\d,]*(?:\.\d+)?)(?:\s*(mmol/l|umol/l|µmol/l|mg/dl|g/dl|u/l|ng/ml|pg/ml|miu/l|%|x10\^3/ul))?"
+
+
+def _parse_numeric_and_convert(match: re.Match[str], target_key: str) -> float | None:
+    raw_num = match.group(1).replace(",", "")
+    try:
+        val = float(raw_num)
+    except ValueError:
+        return None
+    unit = (match.group(2) or "").lower() if len(match.groups()) >= 2 and match.group(2) else ""
+    if unit == "mmol/l":
+        if target_key == "fasting_glucose":
+            return round(val * 18.0182, 2)
+        if target_key in {"total_cholesterol", "ldl", "hdl"}:
+            return round(val * 38.67, 2)
+        if target_key == "triglycerides":
+            return round(val * 88.57, 2)
+    if unit in {"umol/l", "µmol/l"} and target_key == "creatinine":
+        return round(val / 88.4, 2)
+    return val
+
+
 BIOMARKER_SPECS: tuple[BiomarkerSpec, ...] = (
     BiomarkerSpec(
         key="hemoglobin",
@@ -38,7 +60,7 @@ BIOMARKER_SPECS: tuple[BiomarkerSpec, ...] = (
         high=17.5,
         plain_meaning="Measures oxygen-carrying protein in red blood cells. Low values can suggest anemia.",
         specialist="General Physician",
-        patterns=(re.compile(r"(?:hemoglobin|haemoglobin|\bhb\b)\s*[:\-=]?\s*(\d+(?:\.\d+)?)", re.I),),
+        patterns=(re.compile(rf"(?:hemoglobin|haemoglobin|\bhb\b)\s*(?:\([^)]*\))?\s*[:\-=]?\s*{NUM_PART}", re.I),),
     ),
     BiomarkerSpec(
         key="wbc",
@@ -48,7 +70,7 @@ BIOMARKER_SPECS: tuple[BiomarkerSpec, ...] = (
         high=11.0,
         plain_meaning="Reflects immune cell levels; elevated values often appear during infection or inflammation.",
         specialist="General Physician",
-        patterns=(re.compile(r"(?:white blood cells?|wbc|leukocytes?)\s*[:\-=]?\s*(\d+(?:\.\d+)?)", re.I),),
+        patterns=(re.compile(rf"(?:white blood cell\s*count|white blood cells?|\bwbc\b|leukocytes?)\s*(?:\([^)]*\))?\s*[:\-=]?\s*{NUM_PART}", re.I),),
     ),
     BiomarkerSpec(
         key="platelets",
@@ -58,7 +80,7 @@ BIOMARKER_SPECS: tuple[BiomarkerSpec, ...] = (
         high=450.0,
         plain_meaning="Platelets help blood clot properly.",
         specialist="General Physician",
-        patterns=(re.compile(r"(?:platelets?|plt)\s*[:\-=]?\s*(\d+(?:\.\d+)?)", re.I),),
+        patterns=(re.compile(rf"(?:platelet\s*count|platelets?|\bplt\b)\s*(?:\([^)]*\))?\s*[:\-=]?\s*{NUM_PART}", re.I),),
     ),
     BiomarkerSpec(
         key="fasting_glucose",
@@ -68,7 +90,7 @@ BIOMARKER_SPECS: tuple[BiomarkerSpec, ...] = (
         high=99.0,
         plain_meaning="Shows blood sugar level after fasting. Values 100-125 may be prediabetic; >=126 warrants follow-up.",
         specialist="Endocrinologist",
-        patterns=(re.compile(r"(?:fasting\s+(?:blood\s+)?glucose|fbs|fasting\s+sugar)\s*[:\-=]?\s*(\d+(?:\.\d+)?)", re.I),),
+        patterns=(re.compile(rf"(?:fasting\s+(?:blood\s+)?glucose|fbs|fasting\s+sugar)\s*(?:\([^)]*\))?\s*[:\-=]?\s*{NUM_PART}", re.I),),
     ),
     BiomarkerSpec(
         key="hba1c",
@@ -78,7 +100,7 @@ BIOMARKER_SPECS: tuple[BiomarkerSpec, ...] = (
         high=5.6,
         plain_meaning="Represents average blood sugar levels over the past 2 to 3 months.",
         specialist="Endocrinologist",
-        patterns=(re.compile(r"(?:hba1c|a1c|glycated\s+hemoglobin)\s*[:\-=]?\s*(\d+(?:\.\d+)?)", re.I),),
+        patterns=(re.compile(rf"(?:hba1c|\ba1c\b|glycated\s+hemoglobin)\s*(?:\([^)]*\))?\s*[:\-=]?\s*{NUM_PART}", re.I),),
     ),
     BiomarkerSpec(
         key="total_cholesterol",
@@ -88,7 +110,7 @@ BIOMARKER_SPECS: tuple[BiomarkerSpec, ...] = (
         high=199.0,
         plain_meaning="Combined measure of HDL, LDL, and blood lipids related to cardiovascular health.",
         specialist="Cardiologist",
-        patterns=(re.compile(r"(?:total\s+cholesterol|cholesterol\s+total)\s*[:\-=]?\s*(\d+(?:\.\d+)?)", re.I),),
+        patterns=(re.compile(rf"(?:total\s+cholesterol|cholesterol\s+total)\s*(?:\([^)]*\))?\s*[:\-=]?\s*{NUM_PART}", re.I),),
     ),
     BiomarkerSpec(
         key="ldl",
@@ -98,7 +120,7 @@ BIOMARKER_SPECS: tuple[BiomarkerSpec, ...] = (
         high=99.0,
         plain_meaning="Often called 'bad' cholesterol because excess levels can build up in blood vessels.",
         specialist="Cardiologist",
-        patterns=(re.compile(r"(?:ldl(?:\s+cholesterol)?)\s*[:\-=]?\s*(\d+(?:\.\d+)?)", re.I),),
+        patterns=(re.compile(rf"(?:\bldl(?:\s+cholesterol)?)\s*(?:\([^)]*\))?\s*[:\-=]?\s*{NUM_PART}", re.I),),
     ),
     BiomarkerSpec(
         key="hdl",
@@ -108,7 +130,7 @@ BIOMARKER_SPECS: tuple[BiomarkerSpec, ...] = (
         high=None,
         plain_meaning="Often called 'good' cholesterol because it helps clear excess cholesterol from blood.",
         specialist="Cardiologist",
-        patterns=(re.compile(r"(?:hdl(?:\s+cholesterol)?)\s*[:\-=]?\s*(\d+(?:\.\d+)?)", re.I),),
+        patterns=(re.compile(rf"(?:\bhdl(?:\s+cholesterol)?)\s*(?:\([^)]*\))?\s*[:\-=]?\s*{NUM_PART}", re.I),),
     ),
     BiomarkerSpec(
         key="triglycerides",
@@ -118,7 +140,7 @@ BIOMARKER_SPECS: tuple[BiomarkerSpec, ...] = (
         high=149.0,
         plain_meaning="Blood fats influenced by diet, sugars, and metabolic health.",
         specialist="Cardiologist",
-        patterns=(re.compile(r"(?:triglycerides?|tg)\s*[:\-=]?\s*(\d+(?:\.\d+)?)", re.I),),
+        patterns=(re.compile(rf"(?:triglycerides?|\btg\b)\s*(?:\([^)]*\))?\s*[:\-=]?\s*{NUM_PART}", re.I),),
     ),
     BiomarkerSpec(
         key="tsh",
@@ -128,7 +150,7 @@ BIOMARKER_SPECS: tuple[BiomarkerSpec, ...] = (
         high=4.0,
         plain_meaning="Regulates thyroid gland activity; out-of-range values can indicate hypo- or hyperthyroidism.",
         specialist="Endocrinologist",
-        patterns=(re.compile(r"(?:\btsh\b|thyroid\s+stimulating\s+hormone)\s*[:\-=]?\s*(\d+(?:\.\d+)?)", re.I),),
+        patterns=(re.compile(rf"(?:thyroid\s+stimulating\s+hormone(?:\s*\(tsh\))?|\btsh\b)\s*(?:\([^)]*\))?\s*[:\-=]?\s*{NUM_PART}", re.I),),
     ),
     BiomarkerSpec(
         key="creatinine",
@@ -138,7 +160,7 @@ BIOMARKER_SPECS: tuple[BiomarkerSpec, ...] = (
         high=1.3,
         plain_meaning="Waste marker filtered by the kidneys, used to assess kidney filtration.",
         specialist="General Physician",
-        patterns=(re.compile(r"(?:serum\s+creatinine|creatinine)\s*[:\-=]?\s*(\d+(?:\.\d+)?)", re.I),),
+        patterns=(re.compile(rf"(?:serum\s+creatinine|creatinine)\s*(?:\([^)]*\))?\s*[:\-=]?\s*{NUM_PART}", re.I),),
     ),
     BiomarkerSpec(
         key="alt",
@@ -148,7 +170,7 @@ BIOMARKER_SPECS: tuple[BiomarkerSpec, ...] = (
         high=45.0,
         plain_meaning="Liver enzyme that can rise when liver cells experience stress or inflammation.",
         specialist="Gastroenterologist",
-        patterns=(re.compile(r"(?:\balt\b|\bsgpt\b)\s*[:\-=]?\s*(\d+(?:\.\d+)?)", re.I),),
+        patterns=(re.compile(rf"(?:\balt\b(?:\s*/\s*sgpt)?|\bsgpt\b)\s*(?:\([^)]*\))?\s*[:\-=]?\s*{NUM_PART}", re.I),),
     ),
     BiomarkerSpec(
         key="vitamin_d",
@@ -158,7 +180,7 @@ BIOMARKER_SPECS: tuple[BiomarkerSpec, ...] = (
         high=100.0,
         plain_meaning="Supports bone strength, muscle function, and immune regulation.",
         specialist="General Physician",
-        patterns=(re.compile(r"(?:vitamin\s*d(?:\s*25-?oh)?|25-?oh\s+vitamin\s*d)\s*[:\-=]?\s*(\d+(?:\.\d+)?)", re.I),),
+        patterns=(re.compile(rf"(?:vitamin\s*d\s*3?(?:\s*\(?25-?oh\)?)?|25-?oh\s+vitamin\s*d)\s*(?:\([^)]*\))?\s*[:\-=]?\s*{NUM_PART}", re.I),),
     ),
     BiomarkerSpec(
         key="vitamin_b12",
@@ -168,7 +190,7 @@ BIOMARKER_SPECS: tuple[BiomarkerSpec, ...] = (
         high=900.0,
         plain_meaning="Essential for nerve health, red blood cell production, and energy metabolism.",
         specialist="Neurologist",
-        patterns=(re.compile(r"(?:vitamin\s*b12|\bb12\b)\s*[:\-=]?\s*(\d+(?:\.\d+)?)", re.I),),
+        patterns=(re.compile(rf"(?:vitamin\s*b12|\bb12\b)\s*(?:\([^)]*\))?\s*[:\-=]?\s*{NUM_PART}", re.I),),
     ),
 )
 
@@ -221,11 +243,9 @@ def analyze_report_text(text: str, filename: str | None = None) -> dict[str, Any
         for pat in spec.patterns:
             match = pat.search(cleaned_text)
             if match:
-                try:
-                    matched_value = float(match.group(1))
+                matched_value = _parse_numeric_and_convert(match, spec.key)
+                if matched_value is not None:
                     break
-                except ValueError:
-                    continue
         if matched_value is None:
             continue
 
@@ -255,11 +275,10 @@ def analyze_report_text(text: str, filename: str | None = None) -> dict[str, Any
             }
         )
 
-    lowered = cleaned_text.lower()
     explained_terms = [
         {"term": term.upper() if len(term) <= 4 else term.title(), "explanation": desc}
         for term, desc in GLOSSARY.items()
-        if term in lowered
+        if re.search(rf"\b{re.escape(term)}\b", cleaned_text, re.I)
     ]
 
     abnormal = [f for f in findings if f["status"] != "NORMAL"]
@@ -271,18 +290,35 @@ def analyze_report_text(text: str, filename: str | None = None) -> dict[str, Any
                 f"Outside typical reference range: {flagged_names}. "
                 "Discuss these highlighted values with a clinician alongside your lab's exact reference range."
             )
+            questions = [
+                f"How do my highlighted markers ({', '.join(f['name'] for f in abnormal[:3])}) relate to my current symptoms?",
+                "Should any of these blood tests be repeated fasting or paired with additional follow-up panels?",
+                "What nutrition or daily habit adjustments are safest before my next check?",
+            ]
         else:
             summary = (
                 f"Detected {len(findings)} clinical marker(s), all within standard adult reference thresholds. "
                 "Review with your physician in the context of your symptoms and medical history."
             )
+            questions = [
+                "Even with markers in standard range, could symptoms reflect something not covered by this panel?",
+                "When should I schedule my next routine screening interval?",
+            ]
     else:
         summary = (
             "No standard numeric lab values matched automatic rules, or the uploaded file is narrative/scanned. "
-            "If you pasted clinical notes or uploaded an image-only PDF, verify text clarity or share directly with your clinician."
+            "Share the image or pasted text with Gemini AI enabled or discuss directly with your clinician."
         )
+        questions = [
+            "Which biomarkers from this document matter most for my follow-up visit?",
+        ]
 
-    recommended_specialist = out_of_range_specialists[0] if out_of_range_specialists else "General Physician"
+    specialty_priority = [s for s in out_of_range_specialists if s != "General Physician"]
+    recommended_specialist = (
+        specialty_priority[0]
+        if specialty_priority
+        else (out_of_range_specialists[0] if out_of_range_specialists else "General Physician")
+    )
 
     return {
         "filename": filename or "pasted-report.txt",
@@ -290,6 +326,7 @@ def analyze_report_text(text: str, filename: str | None = None) -> dict[str, Any
         "markers": findings,
         "abnormal_count": len(abnormal),
         "explained_terms": explained_terms,
+        "questions_for_doctor": questions,
         "recommended_specialist": recommended_specialist,
         "model_source": "smartcare-clinical-parser",
         "disclaimer": MEDICAL_DISCLAIMER,
