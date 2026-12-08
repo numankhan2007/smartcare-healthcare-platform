@@ -6,7 +6,10 @@
     color-scheme: light;
     font-family: var(--sc-font-body);
     color: var(--color-ink);
-    background: linear-gradient(155deg var(--sc-in-oklab), var(--color-bg-start) 0%, var(--color-bg-mid) 48%, var(--color-bg-end) 100%);
+    background-color: var(--color-bg-start);
+    background-image:
+      radial-gradient(ellipse 75% 45% at 62% -5%, rgba(25, 100, 115, 0.065), transparent),
+      linear-gradient(160deg var(--sc-in-oklab), var(--color-bg-start) 0%, var(--color-bg-mid) 52%, var(--color-bg-end) 100%);
     background-attachment: fixed;
     min-height: 100%;
     scroll-behavior: smooth;

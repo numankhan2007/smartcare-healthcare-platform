@@ -18,10 +18,10 @@ import { SmartCareLogoMark } from './Illustrations';
 import { VoiceNavigator } from './VoiceNavigator';
 
 const PRIMARY_NAV = [
-  { to: '/', label: 'Overview', mobileLabel: 'Home', icon: Home },
-  { to: '/symptoms', label: 'Symptom Triage', mobileLabel: 'Symptoms', icon: Activity },
-  { to: '/hospitals', label: 'Hospitals & Doctors', mobileLabel: 'Care', icon: Building2 },
-  { to: '/reports', label: 'Report Clarity', mobileLabel: 'Reports', icon: FileText },
+  { to: '/', label: 'Overview', icon: Home },
+  { to: '/symptoms', label: 'Symptom Triage', icon: Activity },
+  { to: '/hospitals', label: 'Hospitals & Doctors', icon: Building2 },
+  { to: '/reports', label: 'Report Clarity', icon: FileText },
 ];
 
 const SUPPORT_NAV = [
@@ -60,26 +60,30 @@ export function Layout({
         {announcement}
       </div>
 
-      {/* Unified Top Command & Identity Bar */}
-      <header className="sticky top-0 z-30 border-b border-[var(--color-border)] bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 sm:px-6 lg:flex-nowrap lg:gap-6">
-          <Link to="/" className="order-1 flex shrink-0 items-center gap-2.5 no-underline">
-            <SmartCareLogoMark className="h-9 w-9 shrink-0" />
-            <div className="leading-tight">
-              <span className="block text-[15px] font-semibold tracking-tight text-[var(--color-ink)]">
-                SmartCare
-              </span>
-              <span className="hidden sm:block text-[11px] text-[var(--color-ink-subtle)]">
-                Patient Navigation
-              </span>
-            </div>
-          </Link>
-
-          <div className="order-3 w-full lg:order-2 lg:w-auto lg:flex-1 lg:max-w-xl">
-            <VoiceNavigator onAnnounce={onAnnounce} />
+      {/* Full-Bleed Top Bar (Dock-aligned left brand + centered Command + right Actions) */}
+      <header className="sticky top-0 z-30 border-b border-[var(--color-border)] bg-white/95 backdrop-blur-md">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 sm:px-6 lg:flex-nowrap lg:gap-0 lg:p-0">
+          <div className="order-1 flex shrink-0 items-center lg:h-16 lg:w-64 lg:border-r lg:border-[var(--color-border)] lg:px-5">
+            <Link to="/" className="flex items-center gap-2.5 no-underline">
+              <SmartCareLogoMark className="h-9 w-9 shrink-0" />
+              <div className="leading-tight">
+                <span className="block text-[15px] font-semibold tracking-tight text-[var(--color-ink)]">
+                  SmartCare
+                </span>
+                <span className="hidden sm:block text-[11px] text-[var(--color-ink-subtle)]">
+                  Patient Navigation
+                </span>
+              </div>
+            </Link>
           </div>
 
-          <div className="order-2 flex shrink-0 items-center gap-2 lg:order-3">
+          <div className="order-3 flex w-full items-center lg:order-2 lg:flex-1 lg:px-8">
+            <div className="w-full max-w-2xl">
+              <VoiceNavigator onAnnounce={onAnnounce} />
+            </div>
+          </div>
+
+          <div className="order-2 flex shrink-0 items-center gap-2 lg:order-3 lg:pr-6">
             <Link
               to="/caretakers?sos=1"
               aria-label="Emergency Caregiver SOS Support"
@@ -96,7 +100,7 @@ export function Layout({
                   className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--color-border)] bg-white px-3 text-xs font-medium text-[var(--color-ink)] hover:border-[var(--color-primary)]"
                 >
                   <UserCircle2 className="h-4 w-4 text-[var(--color-primary)]" aria-hidden="true" />
-                  <span className="max-w-[120px] truncate">{user.fullName}</span>
+                  <span className="max-w-[140px] truncate">{user.fullName}</span>
                 </Link>
                 <button
                   type="button"
@@ -155,51 +159,49 @@ export function Layout({
                   </NavLink>
                 </li>
               ))}
+              <li>
+                <NavLink
+                  to="/profile"
+                  onClick={() => setMobileOpen(false)}
+                  className={({ isActive }) =>
+                    `flex min-h-11 items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium ${
+                      isActive
+                        ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
+                        : 'text-[var(--color-ink-muted)] hover:bg-[var(--sc-slate-50)]'
+                    }`
+                  }
+                >
+                  <UserCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Health Profile{user ? ` (${user.role})` : ''}</span>
+                </NavLink>
+              </li>
               {user && (
-                <>
-                  <li>
-                    <NavLink
-                      to="/profile"
-                      onClick={() => setMobileOpen(false)}
-                      className={({ isActive }) =>
-                        `flex min-h-11 items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium ${
-                          isActive
-                            ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
-                            : 'text-[var(--color-ink-muted)] hover:bg-[var(--sc-slate-50)]'
-                        }`
-                      }
-                    >
-                      <UserCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>Profile &amp; Settings ({user.role})</span>
-                    </NavLink>
-                  </li>
-                  <li>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileOpen(false);
-                        logout();
-                      }}
-                      className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]"
-                    >
-                      <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>Sign out</span>
-                    </button>
-                  </li>
-                </>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileOpen(false);
+                      logout();
+                    }}
+                    className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]"
+                  >
+                    <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Sign out</span>
+                  </button>
+                </li>
               )}
             </ul>
           </nav>
         )}
       </header>
 
-      {/* Workspace Body: Persistent Left Sidebar on Desktop + Responsive Canvas */}
-      <div className="mx-auto flex w-full max-w-[1440px] flex-1">
+      {/* Full-Bleed Workspace: Viewport-anchored Left Sidebar on Desktop + Centered Canvas */}
+      <div className="flex w-full flex-1">
         <aside
           aria-label="Workspace navigation"
-          className="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col lg:justify-between lg:border-r lg:border-[var(--color-border)] lg:bg-white/65 lg:backdrop-blur-md"
+          className="hidden lg:sticky lg:top-16 lg:flex lg:h-[calc(100vh-4rem)] lg:w-64 lg:shrink-0 lg:flex-col lg:justify-between lg:overflow-y-auto lg:border-r lg:border-[var(--color-border)] lg:bg-white/85 lg:backdrop-blur-md"
         >
-          <nav aria-label="Primary" className="sticky top-[68px] space-y-6 p-4">
+          <nav aria-label="Primary" className="space-y-6 p-4">
             <div className="space-y-1">
               <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-ink-subtle)]">
                 Care Navigation
@@ -267,7 +269,7 @@ export function Layout({
             </div>
           </nav>
 
-          <div className="m-4 rounded-xl border border-[var(--color-border)] bg-[var(--sc-slate-25)] p-3.5 text-[11px] leading-relaxed text-[var(--color-ink-subtle)]">
+          <div className="m-4 rounded-xl border border-[var(--color-border)] bg-[var(--sc-slate-50)] p-3.5 text-[11px] leading-relaxed text-[var(--color-ink-subtle)]">
             <span className="block font-semibold text-[var(--color-ink-secondary)]">Guidance Notice</span>
             Preliminary triage &amp; navigation assistance only — always consult licensed clinicians.
           </div>
@@ -277,13 +279,13 @@ export function Layout({
           <main
             id="main-content"
             tabIndex={-1}
-            className="mx-auto w-full max-w-5xl flex-1 px-4 py-5 pb-24 sm:px-6 sm:py-7 lg:px-10 lg:py-8 lg:pb-10"
+            className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 pb-24 sm:px-6 sm:py-8 lg:px-10 lg:pb-10"
           >
             {children}
           </main>
 
-          <footer className="hidden lg:block border-t border-[var(--color-border)] bg-white/60 py-4 text-xs text-[var(--color-ink-subtle)]">
-            <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-10">
+          <footer className="hidden lg:block border-t border-[var(--color-border)] bg-white/75 py-4 text-xs text-[var(--color-ink-subtle)]">
+            <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-10">
               <p className="m-0">SmartCare AI-Powered Healthcare Navigation &amp; Patient Support</p>
               <p className="m-0">Not a medical diagnosis — consult qualified healthcare professionals.</p>
             </div>

@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { BellRing, Check, HeartHandshake, Plus, ShieldAlert, Trash2, X } from 'lucide-react';
 import { Caregiver, smartcareApi, SosAlert } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { MotionBackdrop } from '../components/MotionBackdrop';
 import { MedicalDisclaimer } from '../components/MedicalDisclaimer';
+import { SignedOutShowcase } from '../components/SignedOutShowcase';
 import { useDialogLightDismiss } from '../lib/useDialogLightDismiss';
 
 export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) {
@@ -118,16 +119,30 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
 
   if (!token) {
     return (
-      <div className="sc-card p-8 text-center space-y-4">
-        <HeartHandshake className="mx-auto h-10 w-10 text-[var(--color-primary)]" aria-hidden="true" />
-        <h1 className="text-2xl font-semibold text-[var(--color-ink)]">Caregiver &amp; SOS Support</h1>
-        <p className="mx-auto max-w-[52ch] text-sm text-[var(--color-ink-muted)]">
-          Sign in to register trusted caregivers (eligible age 15–75 with safeguarding consent) and trigger instant SOS notifications.
-        </p>
-        <Link to="/auth" className="sc-btn-primary inline-flex items-center justify-center">
-          Sign in to continue
-        </Link>
-      </div>
+      <SignedOutShowcase
+        eyebrow="Safety Network"
+        title="Caregiver & SOS Support"
+        subtitle="Associate eligible caregivers aged 15–75 with safeguarding consent and trigger quick check-in SOS notifications whenever assistance is needed."
+        icon={HeartHandshake}
+        imageSrc="/images/hero-navigation.webp"
+        previewHeading="Safeguarding & Rapid Check-In"
+        ctaLabel="Sign in to continue"
+        disclaimerText="SOS assistance is intended as a caregiver communication support tool, not a replacement for official emergency services (112 / 911)."
+        features={[
+          {
+            title: 'Age-Verified Eligibility (15–75)',
+            detail: 'Caregiver onboarding validates age bounds and requires explicit safeguarding consent acknowledgment.',
+          },
+          {
+            title: 'Primary & Backup Contacts',
+            detail: 'Designate primary emergency family contacts or guardians with phone and relationship context.',
+          },
+          {
+            title: 'One-Tap SOS Alert History',
+            detail: 'Broadcast instant check-in requests with location notes and resolve active alerts in real time.',
+          },
+        ]}
+      />
     );
   }
 

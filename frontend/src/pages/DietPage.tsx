@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Plus, Trash2, Utensils } from 'lucide-react';
 import { DietSummary, MealLog, smartcareApi } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { MedicalDisclaimer } from '../components/MedicalDisclaimer';
+import { SignedOutShowcase } from '../components/SignedOutShowcase';
 
 const MEAL_TYPES = ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK'] as const;
 
@@ -87,16 +87,30 @@ export function DietPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
 
   if (!token) {
     return (
-      <div className="sc-card p-8 text-center space-y-4">
-        <Utensils className="mx-auto h-10 w-10 text-[var(--color-primary)]" aria-hidden="true" />
-        <h1 className="text-2xl font-semibold text-[var(--color-ink)]">Diet &amp; Calorie Summary</h1>
-        <p className="mx-auto max-w-[52ch] text-sm text-[var(--color-ink-muted)]">
-          Sign in to record breakfast, lunch, dinner, and snacks with automated calorie and macronutrient estimation.
-        </p>
-        <Link to="/auth" className="sc-btn-primary inline-flex items-center justify-center">
-          Sign in to track diet
-        </Link>
-      </div>
+      <SignedOutShowcase
+        eyebrow="Daily Nutrition"
+        title="Diet & Calorie Summary"
+        subtitle="Record breakfast, lunch, dinner, and snacks with automated calorie, protein, carbohydrate, fat, and fiber estimates."
+        icon={Utensils}
+        imageSrc="/images/nutrition-balance.webp"
+        previewHeading="Structured Daily Nutritional Balance"
+        ctaLabel="Sign in to track diet"
+        disclaimerText="Calorie and nutrient figures are automated estimates intended for everyday dietary awareness."
+        features={[
+          {
+            title: 'Automatic Meal Nutrient Parsing',
+            detail: 'Type everyday foods such as idli with sambar or oatmeal with banana for instant macro estimates.',
+          },
+          {
+            title: 'Custom Daily Energy Targets',
+            detail: 'Set your personal daily kcal target and track remaining balance cleanly with live goal progress.',
+          },
+          {
+            title: 'Macronutrient History Log',
+            detail: 'Review protein, carbs, fats, and dietary fiber grouped by meal slot and date.',
+          },
+        ]}
+      />
     );
   }
 

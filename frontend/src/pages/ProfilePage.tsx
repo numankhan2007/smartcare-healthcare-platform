@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Save, UserCircle2 } from 'lucide-react';
 import { PatientMedicalProfile, smartcareApi } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { SignedOutShowcase } from '../components/SignedOutShowcase';
 
 export function ProfilePage({ onAnnounce }: { onAnnounce: (msg: string) => void }) {
   const { token, user } = useAuth();
@@ -35,14 +35,29 @@ export function ProfilePage({ onAnnounce }: { onAnnounce: (msg: string) => void 
 
   if (!token || !user) {
     return (
-      <div className="sc-card p-8 text-center space-y-4">
-        <UserCircle2 className="mx-auto h-10 w-10 text-[var(--color-primary)]" aria-hidden="true" />
-        <h1 className="text-2xl font-semibold text-[var(--color-ink)]">Patient Health Profile</h1>
-        <p className="text-sm text-[var(--color-ink-muted)]">Sign in to view and manage your medical profile.</p>
-        <Link to="/auth" className="sc-btn-primary inline-flex items-center justify-center">
-          Sign in
-        </Link>
-      </div>
+      <SignedOutShowcase
+        eyebrow="Patient Record"
+        title="Patient Health Profile"
+        subtitle="Maintain your personal baseline health summary, allergies, chronic conditions, and emergency caregiver notes in one structured record."
+        icon={UserCircle2}
+        imageSrc="/images/hero-navigation.webp"
+        previewHeading="What Your Health Profile Maintains"
+        ctaLabel="Sign in to view profile"
+        features={[
+          {
+            title: 'Core Vitals & Demographics',
+            detail: 'Track age, gender, blood group, height, and weight alongside symptom triage history.',
+          },
+          {
+            title: 'Allergies & Chronic Conditions',
+            detail: 'Keep drug sensitivities and ongoing medications ready before visiting any new clinic.',
+          },
+          {
+            title: 'Emergency Caregiver Notes',
+            detail: 'Provide clear reference instructions accessible alongside your registered SOS network.',
+          },
+        ]}
+      />
     );
   }
 
