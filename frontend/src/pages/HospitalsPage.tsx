@@ -71,9 +71,14 @@ export function HospitalsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-[var(--color-ink)]">Nearby Hospitals &amp; Doctors</h1>
-        <p className="mt-1 text-sm text-[var(--color-ink-muted)] max-w-[65ch]">
+      <div className="space-y-1">
+        <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+          Facility Discovery
+        </span>
+        <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-3xl m-0">
+          Nearby Hospitals &amp; Doctors
+        </h1>
+        <p className="mt-1 text-sm text-[var(--color-ink-muted)] max-w-[65ch] m-0">
           Discover verified clinics and specialists filtered by distance radius, rating, emergency availability, and specialty.
         </p>
       </div>
@@ -82,25 +87,25 @@ export function HospitalsPage() {
       <search>
         <form
           onSubmit={(e) => e.preventDefault()}
-          className="sc-card p-4 sm:p-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-5 items-end"
+          className="sc-card p-4 sm:p-5 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-12 items-end"
         >
-          <div className="space-y-1">
+          <div className="space-y-1 lg:col-span-3">
             <label htmlFor="hospital-query" className="block text-xs font-medium text-[var(--color-ink)]">
-              Search clinic, doctor, or city
+              Search clinic or doctor
             </label>
             <input
               id="hospital-query"
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="e.g., ClearView or Bengaluru"
+              placeholder="e.g., ClearView, Bengaluru"
               className="sc-input text-sm"
             />
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-1 lg:col-span-2">
             <label htmlFor="specialty-filter" className="block text-xs font-medium text-[var(--color-ink)]">
-              Specialist department
+              Department
             </label>
             <select
               id="specialty-filter"
@@ -117,9 +122,9 @@ export function HospitalsPage() {
             </select>
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-1 lg:col-span-2">
             <label htmlFor="city-preset" className="block text-xs font-medium text-[var(--color-ink)]">
-              Reference location
+              City
             </label>
             <select
               id="city-preset"
@@ -138,11 +143,11 @@ export function HospitalsPage() {
             </select>
           </div>
 
-          <div className="space-y-1">
-            <label htmlFor="radius-range" className="block text-xs font-medium text-[var(--color-ink)]">
-              Radius: <span className="font-mono-tabular">{radiusKm} km</span> | Min rating: {minRating}
+          <div className="space-y-1 lg:col-span-3">
+            <label htmlFor="radius-range" className="block text-xs font-medium text-[var(--color-ink)] whitespace-nowrap">
+              Within <span className="font-mono-tabular">{radiusKm} km</span> &middot; Rating {minRating}+
             </label>
-            <div className="flex items-center gap-2">
+            <div className="flex min-h-11 items-center gap-2">
               <input
                 id="radius-range"
                 type="range"
@@ -157,7 +162,7 @@ export function HospitalsPage() {
                 aria-label="Minimum rating"
                 value={minRating}
                 onChange={(e) => setMinRating(e.target.value)}
-                className="rounded-lg border border-[var(--input-border)] bg-white px-2 py-2 text-xs"
+                className="h-11 shrink-0 rounded-lg border border-[var(--input-border)] bg-white px-2 text-xs"
               >
                 <option value="4.0">4.0+</option>
                 <option value="4.5">4.5+</option>
@@ -166,17 +171,17 @@ export function HospitalsPage() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-2">
-            <label className="inline-flex items-center gap-2 text-xs text-[var(--color-ink)] cursor-pointer">
+          <div className="flex flex-col gap-2 lg:col-span-2">
+            <label className="inline-flex items-center gap-2 text-xs text-[var(--color-ink)] cursor-pointer whitespace-nowrap">
               <input
                 type="checkbox"
                 checked={emergencyOnly}
                 onChange={(e) => setEmergencyOnly(e.target.checked)}
                 className="accent-[var(--color-primary)]"
               />
-              <span>24/7 emergency only</span>
+              <span>24/7 emergency</span>
             </label>
-            <button type="button" onClick={useBrowserGps} className="sc-btn-secondary text-xs py-2">
+            <button type="button" onClick={useBrowserGps} className="sc-btn-secondary w-full text-xs">
               <MapPin className="inline h-3.5 w-3.5 mr-1" aria-hidden="true" />
               Use my GPS
             </button>
@@ -199,8 +204,11 @@ export function HospitalsPage() {
             {hospitals.map((h) => (
               <article
                 key={h.id}
-                className={`sc-card p-4 space-y-2 transition-colors ${
-                  selectedHospitalId === h.id ? 'border-[var(--color-primary)]' : ''
+                onClick={() => setSelectedHospitalId(h.id)}
+                className={`sc-card cursor-pointer p-4 space-y-2 transition-all ${
+                  selectedHospitalId === h.id
+                    ? 'border-[var(--color-primary)] ring-1 ring-[var(--color-primary)]'
+                    : 'hover:border-[var(--color-border-strong)]'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">

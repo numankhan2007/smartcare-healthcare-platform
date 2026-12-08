@@ -8,6 +8,7 @@ import {
   Home,
   LogOut,
   Menu,
+  ShieldAlert,
   UserCircle2,
   Utensils,
   X,
@@ -16,12 +17,23 @@ import { useAuth } from '../context/AuthContext';
 import { SmartCareLogoMark } from './Illustrations';
 import { VoiceNavigator } from './VoiceNavigator';
 
-const NAV_ITEMS = [
-  { to: '/', label: 'Overview', icon: Home },
-  { to: '/symptoms', label: 'Symptoms', icon: Activity },
-  { to: '/hospitals', label: 'Hospitals', icon: Building2 },
-  { to: '/reports', label: 'Reports', icon: FileText },
+const PRIMARY_NAV = [
+  { to: '/', label: 'Overview', mobileLabel: 'Home', icon: Home },
+  { to: '/symptoms', label: 'Symptom Triage', mobileLabel: 'Symptoms', icon: Activity },
+  { to: '/hospitals', label: 'Hospitals & Doctors', mobileLabel: 'Care', icon: Building2 },
+  { to: '/reports', label: 'Report Clarity', mobileLabel: 'Reports', icon: FileText },
+];
+
+const SUPPORT_NAV = [
   { to: '/caretakers', label: 'Caregiver & SOS', icon: HeartHandshake },
+  { to: '/diet', label: 'Diet & Calories', icon: Utensils },
+];
+
+const MOBILE_BOTTOM_TABS = [
+  { to: '/', label: 'Home', icon: Home },
+  { to: '/symptoms', label: 'Symptoms', icon: Activity },
+  { to: '/hospitals', label: 'Care', icon: Building2 },
+  { to: '/reports', label: 'Reports', icon: FileText },
   { to: '/diet', label: 'Diet', icon: Utensils },
 ];
 
@@ -44,63 +56,53 @@ export function Layout({
         Skip to main content
       </a>
 
-      {/* Centralized polite live region for accessibility announcements */}
       <div aria-live="polite" aria-atomic="true" className="visually-hidden">
         {announcement}
       </div>
 
-      <header className="sticky top-0 z-30 border-b border-[var(--color-border)] bg-white/88 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <Link to="/" className="flex items-center gap-2.5 no-underline">
+      {/* Unified Top Command & Identity Bar */}
+      <header className="sticky top-0 z-30 border-b border-[var(--color-border)] bg-white/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 sm:px-6 lg:flex-nowrap lg:gap-6">
+          <Link to="/" className="order-1 flex shrink-0 items-center gap-2.5 no-underline">
             <SmartCareLogoMark className="h-9 w-9 shrink-0" />
-            <div>
-              <span className="block text-base font-semibold tracking-tight text-[var(--color-ink)]">
+            <div className="leading-tight">
+              <span className="block text-[15px] font-semibold tracking-tight text-[var(--color-ink)]">
                 SmartCare
               </span>
-              <span className="block text-[11px] text-[var(--color-ink-muted)]">
-                Healthcare Navigation
+              <span className="hidden sm:block text-[11px] text-[var(--color-ink-subtle)]">
+                Patient Navigation
               </span>
             </div>
           </Link>
 
-          <nav aria-label="Primary" className="hidden lg:flex items-center gap-1">
-            {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
-              <NavLink
-                key={to}
-                to={to}
-                end={to === '/'}
-                className={({ isActive }) =>
-                  `inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors min-block-size-[40px] ${
-                    isActive
-                      ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary)] border border-[var(--color-primary-border)]'
-                      : 'text-[var(--color-ink-muted)] hover:bg-[var(--sc-slate-50)] hover:text-[var(--color-ink)]'
-                  }`
-                }
-              >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{label}</span>
-              </NavLink>
-            ))}
-          </nav>
+          <div className="order-3 w-full lg:order-2 lg:w-auto lg:flex-1 lg:max-w-xl">
+            <VoiceNavigator onAnnounce={onAnnounce} />
+          </div>
 
-          <div className="flex items-center gap-2">
+          <div className="order-2 flex shrink-0 items-center gap-2 lg:order-3">
+            <Link
+              to="/caretakers?sos=1"
+              aria-label="Emergency Caregiver SOS Support"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--sc-crimson-200)] bg-[var(--sc-crimson-50)] px-3 text-xs font-semibold text-[var(--color-danger)] transition-colors hover:bg-[#fae6e6]"
+            >
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>SOS</span>
+            </Link>
+
             {user ? (
-              <div className="hidden sm:flex items-center gap-2">
+              <div className="hidden sm:flex items-center gap-1.5">
                 <Link
                   to="/profile"
-                  className="inline-flex items-center gap-2 rounded-lg border border-[var(--color-border)] bg-white px-3 py-1.5 text-sm text-[var(--color-ink)] hover:border-[var(--color-primary)]"
+                  className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--color-border)] bg-white px-3 text-xs font-medium text-[var(--color-ink)] hover:border-[var(--color-primary)]"
                 >
                   <UserCircle2 className="h-4 w-4 text-[var(--color-primary)]" aria-hidden="true" />
-                  <span className="max-w-[140px] truncate">{user.fullName}</span>
-                  <span className="rounded bg-[var(--sc-slate-100)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-ink-muted)]">
-                    {user.role}
-                  </span>
+                  <span className="max-w-[120px] truncate">{user.fullName}</span>
                 </Link>
                 <button
                   type="button"
                   onClick={logout}
                   aria-label="Sign out"
-                  className="inline-flex items-center justify-center rounded-lg border border-[var(--color-border)] bg-white p-2 text-[var(--color-ink-muted)] hover:text-[var(--color-danger)] min-block-size-[40px] min-inline-size-[40px]"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--color-border)] bg-white text-[var(--color-ink-muted)] hover:text-[var(--color-danger)]"
                 >
                   <LogOut className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -109,7 +111,7 @@ export function Layout({
               <Link
                 to="/auth"
                 state={{ from: location.pathname }}
-                className="sc-btn-primary text-sm inline-flex items-center justify-center"
+                className="inline-flex h-10 items-center justify-center rounded-full bg-[var(--color-primary)] px-4 text-xs font-medium text-white transition-colors hover:bg-[var(--color-primary-hover)]"
               >
                 Sign in
               </Link>
@@ -117,7 +119,7 @@ export function Layout({
 
             <button
               type="button"
-              className="lg:hidden inline-flex items-center justify-center rounded-lg border border-[var(--color-border)] bg-white p-2 text-[var(--color-ink)] min-block-size-[44px] min-inline-size-[44px]"
+              className="lg:hidden inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--color-border)] bg-white text-[var(--color-ink)]"
               aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
               aria-expanded={mobileOpen}
               onClick={() => setMobileOpen((o) => !o)}
@@ -127,63 +129,205 @@ export function Layout({
           </div>
         </div>
 
+        {/* Mobile Drawer */}
         {mobileOpen && (
-          <nav aria-label="Mobile navigation" className="border-t border-[var(--color-border)] bg-white px-4 py-3 lg:hidden">
-            <ul className="flex flex-col gap-1 list-none m-0 p-0">
-              {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+          <nav
+            aria-label="Mobile navigation drawer"
+            className="border-t border-[var(--color-border)] bg-white px-4 py-3 shadow-sm lg:hidden"
+          >
+            <ul className="m-0 flex list-none flex-col gap-1 p-0">
+              {[...PRIMARY_NAV, ...SUPPORT_NAV].map(({ to, label, icon: Icon }) => (
                 <li key={to}>
                   <NavLink
                     to={to}
                     end={to === '/'}
                     onClick={() => setMobileOpen(false)}
                     className={({ isActive }) =>
-                      `flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium ${
+                      `flex min-h-11 items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium ${
                         isActive
                           ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
                           : 'text-[var(--color-ink-muted)] hover:bg-[var(--sc-slate-50)]'
                       }`
                     }
                   >
-                    <Icon className="h-4 w-4" aria-hidden="true" />
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{label}</span>
                   </NavLink>
                 </li>
               ))}
               {user && (
-                <li>
-                  <NavLink
-                    to="/profile"
-                    onClick={() => setMobileOpen(false)}
-                    className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-[var(--color-ink-muted)]"
-                  >
-                    <UserCircle2 className="h-4 w-4" aria-hidden="true" />
-                    <span>Profile &amp; Settings ({user.role})</span>
-                  </NavLink>
-                </li>
+                <>
+                  <li>
+                    <NavLink
+                      to="/profile"
+                      onClick={() => setMobileOpen(false)}
+                      className={({ isActive }) =>
+                        `flex min-h-11 items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium ${
+                          isActive
+                            ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
+                            : 'text-[var(--color-ink-muted)] hover:bg-[var(--sc-slate-50)]'
+                        }`
+                      }
+                    >
+                      <UserCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>Profile &amp; Settings ({user.role})</span>
+                    </NavLink>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileOpen(false);
+                        logout();
+                      }}
+                      className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]"
+                    >
+                      <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>Sign out</span>
+                    </button>
+                  </li>
+                </>
               )}
             </ul>
           </nav>
         )}
       </header>
 
-      <div className="mx-auto w-full max-w-6xl px-4 pt-4 sm:px-6">
-        <VoiceNavigator onAnnounce={onAnnounce} />
+      {/* Workspace Body: Persistent Left Sidebar on Desktop + Responsive Canvas */}
+      <div className="mx-auto flex w-full max-w-[1440px] flex-1">
+        <aside
+          aria-label="Workspace navigation"
+          className="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col lg:justify-between lg:border-r lg:border-[var(--color-border)] lg:bg-white/65 lg:backdrop-blur-md"
+        >
+          <nav aria-label="Primary" className="sticky top-[68px] space-y-6 p-4">
+            <div className="space-y-1">
+              <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-ink-subtle)]">
+                Care Navigation
+              </p>
+              <ul className="m-0 list-none space-y-1 p-0">
+                {PRIMARY_NAV.map(({ to, label, icon: Icon }) => (
+                  <li key={to}>
+                    <NavLink
+                      to={to}
+                      end={to === '/'}
+                      className={({ isActive }) =>
+                        `flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-sm font-medium transition-colors ${
+                          isActive
+                            ? 'border border-[var(--color-primary-border)] bg-[var(--color-primary-soft)] text-[var(--color-primary)] shadow-[0_1px_2px_rgba(18,33,48,0.03)]'
+                            : 'border border-transparent text-[var(--color-ink-muted)] hover:bg-[var(--sc-slate-50)] hover:text-[var(--color-ink)]'
+                        }`
+                      }
+                    >
+                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>{label}</span>
+                    </NavLink>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="space-y-1">
+              <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-ink-subtle)]">
+                Support &amp; Wellness
+              </p>
+              <ul className="m-0 list-none space-y-1 p-0">
+                {SUPPORT_NAV.map(({ to, label, icon: Icon }) => (
+                  <li key={to}>
+                    <NavLink
+                      to={to}
+                      className={({ isActive }) =>
+                        `flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-sm font-medium transition-colors ${
+                          isActive
+                            ? 'border border-[var(--color-primary-border)] bg-[var(--color-primary-soft)] text-[var(--color-primary)] shadow-[0_1px_2px_rgba(18,33,48,0.03)]'
+                            : 'border border-transparent text-[var(--color-ink-muted)] hover:bg-[var(--sc-slate-50)] hover:text-[var(--color-ink)]'
+                        }`
+                      }
+                    >
+                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>{label}</span>
+                    </NavLink>
+                  </li>
+                ))}
+                <li>
+                  <NavLink
+                    to="/profile"
+                    className={({ isActive }) =>
+                      `flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-sm font-medium transition-colors ${
+                        isActive
+                          ? 'border border-[var(--color-primary-border)] bg-[var(--color-primary-soft)] text-[var(--color-primary)] shadow-[0_1px_2px_rgba(18,33,48,0.03)]'
+                          : 'border border-transparent text-[var(--color-ink-muted)] hover:bg-[var(--sc-slate-50)] hover:text-[var(--color-ink)]'
+                      }`
+                    }
+                  >
+                    <UserCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Health Profile</span>
+                  </NavLink>
+                </li>
+              </ul>
+            </div>
+          </nav>
+
+          <div className="m-4 rounded-xl border border-[var(--color-border)] bg-[var(--sc-slate-25)] p-3.5 text-[11px] leading-relaxed text-[var(--color-ink-subtle)]">
+            <span className="block font-semibold text-[var(--color-ink-secondary)]">Guidance Notice</span>
+            Preliminary triage &amp; navigation assistance only — always consult licensed clinicians.
+          </div>
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="mx-auto w-full max-w-5xl flex-1 px-4 py-5 pb-24 sm:px-6 sm:py-7 lg:px-10 lg:py-8 lg:pb-10"
+          >
+            {children}
+          </main>
+
+          <footer className="hidden lg:block border-t border-[var(--color-border)] bg-white/60 py-4 text-xs text-[var(--color-ink-subtle)]">
+            <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-10">
+              <p className="m-0">SmartCare AI-Powered Healthcare Navigation &amp; Patient Support</p>
+              <p className="m-0">Not a medical diagnosis — consult qualified healthcare professionals.</p>
+            </div>
+          </footer>
+        </div>
       </div>
 
-      <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
-        {children}
-      </main>
-
-      <footer className="border-t border-[var(--color-border)] bg-white/70 py-5 text-xs text-[var(--color-ink-muted)]">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <p className="m-0">
-            SmartCare AI-Powered Healthcare Navigation &amp; Patient Support Platform
-          </p>
-          <p className="m-0">
-            Informational &amp; navigation assistance only — not a substitute for professional medical care.
-          </p>
-        </div>
-      </footer>
+      {/* Fixed Bottom Navigation Tab Bar for Phones & Tablets */}
+      <nav
+        aria-label="Mobile bottom navigation"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--color-border)] bg-white/95 backdrop-blur-md lg:hidden"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        <ul className="m-0 grid list-none grid-cols-5 p-0">
+          {MOBILE_BOTTOM_TABS.map(({ to, label, icon: Icon }) => (
+            <li key={to}>
+              <NavLink
+                to={to}
+                end={to === '/'}
+                className={({ isActive }) =>
+                  `flex min-h-[56px] flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium transition-colors ${
+                    isActive
+                      ? 'text-[var(--color-primary)]'
+                      : 'text-[var(--color-ink-muted)] hover:text-[var(--color-ink)]'
+                  }`
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    <span
+                      className={`inline-flex h-7 w-12 items-center justify-center rounded-full transition-colors ${
+                        isActive ? 'bg-[var(--color-primary-soft)]' : ''
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <span className="truncate max-w-full">{label}</span>
+                  </>
+                )}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
     </div>
   );
 }

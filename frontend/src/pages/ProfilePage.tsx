@@ -48,10 +48,15 @@ export function ProfilePage({ onAnnounce }: { onAnnounce: (msg: string) => void 
 
   return (
     <div className="space-y-6 max-w-3xl">
-      <div>
-        <h1 className="text-2xl font-semibold text-[var(--color-ink)]">Patient Health Profile</h1>
-        <p className="mt-1 text-sm text-[var(--color-ink-muted)]">
-          Account: <strong>{user.fullName}</strong> ({user.email}) · Role: <span className="font-mono-tabular">{user.role}</span>
+      <div className="space-y-1">
+        <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+          Patient Record
+        </span>
+        <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-3xl m-0">
+          Patient Health Profile
+        </h1>
+        <p className="mt-1 text-sm text-[var(--color-ink-muted)] m-0">
+          Account: <strong>{user.fullName}</strong> ({user.email}) &middot; Role: <span className="font-mono-tabular">{user.role}</span>
         </p>
       </div>
 

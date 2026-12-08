@@ -107,15 +107,20 @@ export function DietPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold text-[var(--color-ink)]">Diet &amp; Calorie Tracking</h1>
-          <p className="mt-1 text-sm text-[var(--color-ink-muted)] max-w-[65ch]">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-1">
+          <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+            Daily Nutrition
+          </span>
+          <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-3xl m-0">
+            Diet &amp; Calorie Tracking
+          </h1>
+          <p className="mt-1 text-sm text-[var(--color-ink-muted)] max-w-[65ch] m-0">
             Log daily meals and monitor estimated calories, protein, carbohydrates, fat, and fiber.
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:flex sm:items-end">
           <div>
             <label htmlFor="diet-date" className="block text-xs font-medium text-[var(--color-ink-muted)] mb-1">
               Date
@@ -138,7 +143,7 @@ export function DietPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
               inputMode="numeric"
               value={targetCalories}
               onChange={(e) => setTargetCalories(Math.max(500, Number(e.target.value) || 2000))}
-              className="sc-input text-xs py-1.5 w-28 font-mono-tabular"
+              className="sc-input text-xs py-1.5 sm:w-28 font-mono-tabular"
             />
           </div>
         </div>

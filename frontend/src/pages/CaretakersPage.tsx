@@ -134,17 +134,22 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
   return (
     <div className="space-y-6">
       {/* Calm SOS Header Panel with subtle ambient GIF */}
-      <section className="sc-card-gradient relative overflow-hidden p-6 sm:p-8">
+      <section className="sc-card-gradient relative overflow-hidden p-5 pb-14 sm:p-8 sm:pb-12">
         <MotionBackdrop
           gifSrc="/images/care-ambient-bg.gif"
           staticWebpSrc="/images/care-ambient-bg.webp"
           label="caregiver ambient waves"
-          className="absolute inset-0 h-full w-full opacity-55"
+          className="absolute inset-0 h-full w-full opacity-65"
         />
 
-        <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1.5 max-w-[60ch]">
-            <h1 className="text-2xl font-semibold text-[var(--color-ink)]">Caregiver Network &amp; SOS Assistance</h1>
+        <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1.5 max-w-[58ch]">
+            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+              Safety Network
+            </span>
+            <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-3xl m-0">
+              Caregiver Network &amp; SOS Assistance
+            </h1>
             <p className="text-sm text-[var(--color-ink-muted)] m-0">
               Manage eligible caregivers (15–75 years with consent) and dispatch quick SOS notifications when you need help.
             </p>
@@ -161,7 +166,7 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
             <button
               type="button"
               onClick={() => sosDialogRef.current?.showModal()}
-              className="inline-flex items-center gap-2 rounded-lg bg-[var(--color-danger)] px-4 py-2.5 text-sm font-semibold text-white min-block-size-[44px] hover:opacity-95"
+              className="inline-flex min-h-11 items-center gap-2 rounded-[var(--sc-radius-sm)] bg-[var(--color-danger)] px-4 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-95"
             >
               <ShieldAlert className="h-4 w-4" aria-hidden="true" />
               <span>Trigger SOS Alert</span>
@@ -210,7 +215,7 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
                   type="button"
                   onClick={() => handleRemoveCaregiver(cg.id)}
                   aria-label={`Remove caregiver ${cg.fullName}`}
-                  className="rounded-lg border border-[var(--color-border)] p-2 text-[var(--color-ink-muted)] hover:text-[var(--color-danger)]"
+                  className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-[var(--color-border)] text-[var(--color-ink-muted)] hover:text-[var(--color-danger)]"
                 >
                   <Trash2 className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -423,7 +428,7 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
             <button
               type="button"
               onClick={confirmSosTrigger}
-              className="rounded-lg bg-[var(--color-danger)] px-4 py-2.5 text-sm font-semibold text-white min-block-size-[44px]"
+              className="min-h-11 rounded-[var(--sc-radius-sm)] bg-[var(--color-danger)] px-4 py-2.5 text-sm font-semibold text-white"
             >
               Send SOS Alert Now
             </button>

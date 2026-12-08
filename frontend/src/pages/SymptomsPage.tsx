@@ -112,16 +112,19 @@ export function SymptomsPage({ onAnnounce }: { onAnnounce: (msg: string) => void
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-[var(--color-ink)]">AI Symptom Assessment</h1>
-          <p className="mt-1 text-sm text-[var(--color-ink-muted)] max-w-[65ch]">
-            Describe what you are experiencing via text or voice to receive preliminary care categories and a specialist recommendation.
-          </p>
-        </div>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+          Symptom Triage
+        </span>
+        <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-3xl m-0">
+          AI Symptom Assessment
+        </h1>
+        <p className="mt-1 text-sm text-[var(--color-ink-muted)] max-w-[65ch] m-0">
+          Describe what you are experiencing via text or voice to receive preliminary care categories and a specialist recommendation.
+        </p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
+      <div className="grid gap-6 lg:grid-cols-12 items-start">
         <form onSubmit={handleSubmit} className="sc-card p-5 sm:p-6 space-y-5 lg:col-span-6">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
@@ -315,18 +318,27 @@ export function SymptomsPage({ onAnnounce }: { onAnnounce: (msg: string) => void
               </div>
             </section>
           ) : (
-            <div className="sc-card p-6 space-y-4">
-              <img
-                src="/images/symptom-triage.webp"
-                alt=""
-                width={640}
-                height={400}
-                className="w-full h-44 rounded-xl object-cover border border-[var(--color-border)]"
-              />
-              <h2 className="text-lg font-semibold text-[var(--color-ink)]">How SmartCare Triage Works</h2>
-              <p className="text-sm text-[var(--color-ink-muted)] m-0">
-                Enter your symptoms, optional age, duration, and severity. Our ML triage model and optional Gemini integration classify relevant specialist departments and highlight red-flag symptoms that require prompt attention.
-              </p>
+            <div className="sc-card overflow-hidden">
+              <div className="border-b border-[var(--color-border)] bg-[var(--sc-slate-50)]">
+                <img
+                  src="/images/symptom-triage.webp"
+                  alt=""
+                  width={768}
+                  height={576}
+                  className="aspect-[16/10] w-full object-cover"
+                />
+              </div>
+              <div className="p-5 sm:p-6 space-y-3">
+                <h2 className="text-lg font-semibold text-[var(--color-ink)] m-0">How SmartCare Triage Works</h2>
+                <p className="text-sm leading-relaxed text-[var(--color-ink-muted)] m-0">
+                  Enter your symptoms, optional age, duration, and severity. Our ML triage model classifies relevant medical specialist departments and highlights red-flag indicators requiring prompt care.
+                </p>
+                <ul className="m-0 list-disc space-y-1 pl-5 text-xs text-[var(--color-ink-muted)]">
+                  <li>Preliminary specialist match (e.g., Cardiology, Neurology, Dermatology)</li>
+                  <li>Practical questions &amp; notes to prepare before your visit</li>
+                  <li>Direct handoff to nearby doctor and clinic search</li>
+                </ul>
+              </div>
             </div>
           )}
 

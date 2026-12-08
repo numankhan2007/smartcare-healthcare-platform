@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Mic, MicOff, Send } from 'lucide-react';
+import { ArrowRight, Mic, MicOff, X } from 'lucide-react';
 import { smartcareApi } from '../lib/api';
 
 interface SpeechRecognitionInstance {
@@ -97,7 +97,7 @@ export function VoiceNavigator({ onAnnounce }: { onAnnounce: (msg: string) => vo
     }
     const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Ctor) {
-      setFeedback('Voice recognition is unavailable in this browser. Type a command such as "Check headache symptoms" or "Open SOS".');
+      setFeedback('Microphone unavailable here — type a command such as "headache 3 days" or "Open SOS".');
       return;
     }
     const rec = new Ctor();
@@ -111,7 +111,7 @@ export function VoiceNavigator({ onAnnounce }: { onAnnounce: (msg: string) => vo
     };
     rec.onerror = () => {
       setListening(false);
-      setFeedback('Could not capture audio. Please type your voice command below.');
+      setFeedback('Could not capture audio. Please type your command below.');
     };
     rec.onend = () => setListening(false);
     recognitionRef.current = rec;
@@ -120,29 +120,28 @@ export function VoiceNavigator({ onAnnounce }: { onAnnounce: (msg: string) => vo
   }
 
   return (
-    <section aria-label="Voice assistant navigation" className="sc-card p-3 sm:p-4">
+    <section aria-label="Voice assistant navigation" className="relative w-full">
       <form
         onSubmit={(e) => {
           e.preventDefault();
           handleTranscript(command);
         }}
-        className="flex flex-col gap-2 sm:flex-row sm:items-center"
+        className="flex h-11 items-center gap-1.5 rounded-full border border-[var(--color-border-strong)] bg-[var(--sc-slate-25)] p-1 shadow-[0_1px_2px_rgba(18,33,48,0.03)] transition-colors focus-within:border-[var(--color-primary)] focus-within:bg-white"
       >
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={toggleVoice}
-            aria-pressed={listening}
-            className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium min-block-size-[44px] transition-colors ${
-              listening
-                ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
-                : 'border-[var(--color-border-strong)] bg-white text-[var(--color-ink)] hover:border-[var(--color-primary)]'
-            }`}
-          >
-            {listening ? <MicOff className="h-4 w-4" aria-hidden="true" /> : <Mic className="h-4 w-4" aria-hidden="true" />}
-            <span>{listening ? 'Stop mic' : speechSupported ? 'Voice nav' : 'Voice cmd'}</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={toggleVoice}
+          aria-pressed={listening}
+          aria-label={listening ? 'Stop voice recognition' : speechSupported ? 'Voice navigation' : 'Voice command info'}
+          className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors ${
+            listening
+              ? 'bg-[var(--color-primary)] text-white'
+              : 'bg-white text-[var(--color-ink-secondary)] border border-[var(--color-border)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]'
+          }`}
+        >
+          {listening ? <MicOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Mic className="h-3.5 w-3.5 text-[var(--color-primary)]" aria-hidden="true" />}
+          <span className="hidden sm:inline">{listening ? 'Listening' : 'Voice'}</span>
+        </button>
 
         <label htmlFor="voice-cmd-input" className="visually-hidden">
           Voice or quick navigation command
@@ -152,18 +151,49 @@ export function VoiceNavigator({ onAnnounce }: { onAnnounce: (msg: string) => vo
           type="text"
           value={command}
           onChange={(e) => setCommand(e.target.value)}
-          placeholder='Try "Find a cardiologist", "Open SOS", or "I have had a headache for 3 days"'
-          className="sc-input flex-1 text-sm"
+          placeholder='Try "headache 3 days", "doctor", "SOS"'
+          className="min-w-0 flex-1 bg-transparent px-2 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-ink-subtle)] focus:outline-none"
         />
-        <button type="submit" className="sc-btn-secondary inline-flex items-center justify-center gap-1.5 text-sm shrink-0">
-          <Send className="h-4 w-4" aria-hidden="true" />
-          <span>Navigate</span>
+
+        {command && (
+          <button
+            type="button"
+            onClick={() => {
+              setCommand('');
+              setFeedback(null);
+            }}
+            aria-label="Clear command"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--color-ink-subtle)] hover:bg-[var(--sc-slate-100)] hover:text-[var(--color-ink)]"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+
+        <button
+          type="submit"
+          aria-label="Run voice or text navigation command"
+          className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-[var(--color-primary)] px-3.5 text-xs font-medium text-white transition-colors hover:bg-[var(--color-primary-hover)]"
+        >
+          <span className="hidden sm:inline">Go</span>
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </form>
+
       {feedback && (
-        <p className="mt-2 text-xs text-[var(--color-ink-muted)]" role="status">
-          {feedback}
-        </p>
+        <div
+          role="status"
+          className="mt-1.5 flex items-center justify-between gap-2 rounded-xl border border-[var(--color-primary-border)] bg-white/95 px-3 py-2 text-xs text-[var(--color-ink-secondary)] shadow-md backdrop-blur-md lg:absolute lg:inset-x-0 lg:top-full lg:z-40"
+        >
+          <span className="truncate">{feedback}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            aria-label="Dismiss command status"
+            className="shrink-0 rounded p-0.5 text-[var(--color-ink-subtle)] hover:text-[var(--color-ink)]"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
       )}
     </section>
   );

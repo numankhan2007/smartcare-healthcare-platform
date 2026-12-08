@@ -1,26 +1,30 @@
 /* === LAYER 1: PRIMITIVES === */
 :root {
-  --sc-slate-50: #F8FAFB;
-  --sc-slate-100: #F1F6F8;
-  --sc-slate-150: #E9F1F4;
-  --sc-slate-200: #DCE6EC;
-  --sc-slate-300: #C3D2DC;
-  --sc-slate-600: #4C6073;
+  --sc-slate-25: #FAFBFD;
+  --sc-slate-50: #F6F9FB;
+  --sc-slate-100: #EEF4F7;
+  --sc-slate-150: #E4EEF2;
+  --sc-slate-200: #D7E2E9;
+  --sc-slate-300: #BDCFDB;
+  --sc-slate-500: #607487;
+  --sc-slate-600: #4A5E70;
   --sc-slate-800: #1D3145;
-  --sc-slate-900: #132233;
+  --sc-slate-900: #122130;
 
   --sc-teal-50: #EDF6F7;
-  --sc-teal-100: #D8ECEF;
+  --sc-teal-100: #D6EBEE;
   --sc-teal-600: #196473;
-  --sc-teal-700: #13505C;
+  --sc-teal-700: #124E5A;
 
   --sc-sage-50: #EFF7F3;
+  --sc-sage-100: #D8EDE2;
   --sc-sage-600: #216E52;
 
   --sc-amber-50: #FCF7ED;
   --sc-amber-700: #8A5A00;
 
   --sc-crimson-50: #FDF3F3;
+  --sc-crimson-200: #F5CACA;
   --sc-crimson-700: #A82424;
 
   --sc-white: #FFFFFF;
@@ -29,7 +33,7 @@
   --sc-font-body: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --sc-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  --sc-radius-sm: 0.5rem;
+  --sc-radius-sm: 0.625rem;
   --sc-radius-md: 0.875rem;
   --sc-radius-lg: 1.25rem;
   --sc-radius-full: 9999px;
@@ -45,18 +49,19 @@
 
 /* === LAYER 2: SEMANTIC === */
 :root {
-  --color-bg-start: var(--sc-slate-50);
-  --color-bg-mid: var(--sc-slate-100);
-  --color-bg-end: var(--sc-slate-150);
+  --color-bg-start: var(--sc-slate-25);
+  --color-bg-mid: var(--sc-slate-50);
+  --color-bg-end: var(--sc-slate-100);
 
-  --color-surface: rgba(255, 255, 255, 0.92);
+  --color-surface: rgba(255, 255, 255, 0.94);
   --color-surface-subtle: var(--sc-slate-50);
-  --color-border: var(--sc-slate-200);
-  --color-border-strong: var(--sc-slate-300);
+  --color-border: rgba(18, 33, 48, 0.09);
+  --color-border-strong: rgba(18, 33, 48, 0.16);
 
   --color-ink: var(--sc-slate-900);
   --color-ink-secondary: var(--sc-slate-800);
   --color-ink-muted: var(--sc-slate-600);
+  --color-ink-subtle: var(--sc-slate-500);
 
   --color-primary: var(--sc-teal-600);
   --color-primary-hover: var(--sc-teal-700);
@@ -71,8 +76,8 @@
   --color-danger: var(--sc-crimson-700);
   --color-danger-soft: var(--sc-crimson-50);
 
-  --shadow-card: 0 1px 2px rgba(19, 34, 51, 0.04), 0 8px 24px -12px rgba(19, 34, 51, 0.08);
-  --shadow-soft: 0 2px 10px -2px rgba(19, 34, 51, 0.06);
+  --shadow-card: 0 1px 2px rgba(18, 33, 48, 0.04), 0 10px 28px -16px rgba(18, 33, 48, 0.09);
+  --shadow-soft: 0 4px 14px -4px rgba(18, 33, 48, 0.1);
 }
 
 /* === LAYER 3: COMPONENT === */
@@ -80,7 +85,7 @@
   --card-bg: var(--color-surface);
   --card-border: var(--color-border);
   --card-radius: var(--sc-radius-lg);
-  --btn-primary-bg: linear-gradient(135deg var(--sc-in-oklab), #196473 0%, #1F7174 100%);
-  --btn-primary-hover: linear-gradient(135deg var(--sc-in-oklab), #13505C 0%, #196473 100%);
-  --input-border: #8A9CAE;
+  --btn-primary-bg: linear-gradient(135deg var(--sc-in-oklab), #196473 0%, #1E7068 100%);
+  --btn-primary-hover: linear-gradient(135deg var(--sc-in-oklab), #124E5A 0%, #196473 100%);
+  --input-border: rgba(18, 33, 48, 0.22);
 }

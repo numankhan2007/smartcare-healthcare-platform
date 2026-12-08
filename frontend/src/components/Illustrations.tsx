@@ -74,6 +74,7 @@ export function HospitalRadarSvg({
     <figure className="sc-card p-4">
       <svg
         viewBox="0 0 360 220"
+        fill="none"
         className="w-full h-auto"
         role="img"
         aria-label="Relative distance map of nearby hospitals around your selected location"

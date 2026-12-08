@@ -52,16 +52,21 @@ export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void 
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-[var(--color-ink)]">Medical Report Clarity</h1>
-        <p className="mt-1 text-sm text-[var(--color-ink-muted)] max-w-[65ch]">
+      <div className="space-y-1">
+        <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+          Lab Translation
+        </span>
+        <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-3xl m-0">
+          Medical Report Clarity
+        </h1>
+        <p className="mt-1 text-sm text-[var(--color-ink-muted)] max-w-[65ch] m-0">
           Upload a blood panel or paste clinical lab text to see plain-language biomarker explanations and terminology guides.
         </p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
+      <div className="grid gap-6 lg:grid-cols-12 items-start">
         <form onSubmit={handleSubmit} className="sc-card p-5 sm:p-6 space-y-5 lg:col-span-5">
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 rounded-xl border border-dashed border-[var(--color-border-strong)] bg-[var(--sc-slate-25)] p-3.5">
             <label htmlFor="report-file" className="block text-sm font-medium text-[var(--color-ink)]">
               Upload report file (.txt, .csv, .pdf)
             </label>
@@ -70,7 +75,7 @@ export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void 
               type="file"
               accept=".txt,.csv,.json,.pdf"
               onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-              className="block w-full text-xs text-[var(--color-ink-muted)] file:mr-3 file:rounded-lg file:border file:border-[var(--color-border-strong)] file:bg-white file:px-3 file:py-2 file:text-xs file:font-medium file:text-[var(--color-ink)]"
+              className="block w-full text-xs text-[var(--color-ink-muted)] file:mr-3 file:min-h-9 file:rounded-lg file:border file:border-[var(--color-border-strong)] file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[var(--color-ink)]"
             />
           </div>
 
@@ -201,18 +206,34 @@ export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void 
               </div>
             </section>
           ) : (
-            <div className="sc-card p-6 space-y-4">
-              <img
-                src="/images/report-clarity.webp"
-                alt=""
-                width={640}
-                height={400}
-                className="w-full h-44 rounded-xl object-cover border border-[var(--color-border)]"
-              />
-              <h2 className="text-lg font-semibold text-[var(--color-ink)]">Plain-Language Lab Translation</h2>
-              <p className="text-sm text-[var(--color-ink-muted)] m-0">
-                SmartCare parses CBC, Lipid, Glycemic (HbA1c, Fasting Glucose), Thyroid, Kidney, Liver, and Vitamin panels into clear reference comparisons without confusing medical abbreviations.
-              </p>
+            <div className="sc-card overflow-hidden">
+              <div className="border-b border-[var(--color-border)] bg-[var(--sc-slate-50)]">
+                <img
+                  src="/images/report-clarity.webp"
+                  alt=""
+                  width={768}
+                  height={576}
+                  className="aspect-[16/10] w-full object-cover"
+                />
+              </div>
+              <div className="p-5 sm:p-6 space-y-3">
+                <h2 className="text-lg font-semibold text-[var(--color-ink)] m-0">Plain-Language Lab Translation</h2>
+                <p className="text-sm leading-relaxed text-[var(--color-ink-muted)] m-0">
+                  SmartCare translates complex lab panels into structured reference ranges and everyday clinical summaries.
+                </p>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {['CBC Panel', 'Lipid Profile', 'HbA1c & Glucose', 'Thyroid (TSH)', 'Kidney & Liver', 'Vitamin D / B12'].map(
+                    (panel) => (
+                      <span
+                        key={panel}
+                        className="rounded-full border border-[var(--color-border)] bg-[var(--sc-slate-25)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-ink-secondary)]"
+                      >
+                        {panel}
+                      </span>
+                    )
+                  )}
+                </div>
+              </div>
             </div>
           )}
         </div>
