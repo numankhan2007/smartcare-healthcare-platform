@@ -1,0 +1,56 @@
+[
+  {"text": "frequent throbbing headache migraine light sensitivity nausea blurred vision", "specialist": "Neurologist", "category": "Primary headache or migraine disorder"},
+  {"text": "headache for three days temple pain migraine aura sensitive to bright light", "specialist": "Neurologist", "category": "Recurrent migraine or tension headache"},
+  {"text": "persistent dizziness vertigo spinning room balance loss headache numbness", "specialist": "Neurologist", "category": "Vestibular or neurological evaluation"},
+  {"text": "numbness tingling hands feet nerve pain tremor shaking fingers memory lapse", "specialist": "Neurologist", "category": "Peripheral neuropathy or movement assessment"},
+
+  {"text": "itchy red rash dry scaly skin patches eczema hives acne breakout", "specialist": "Dermatologist", "category": "Inflammatory or allergic skin condition"},
+  {"text": "skin rash itchy bumps redness hives allergic skin irritation blister", "specialist": "Dermatologist", "category": "Contact dermatitis or urticaria"},
+  {"text": "fungal skin infection ringworm flaky scalp dandruff hair loss itchy skin", "specialist": "Dermatologist", "category": "Dermatological infection or scalp concern"},
+  {"text": "dry skin cracked patches psoriasis mole change sunburn redness skin spot", "specialist": "Dermatologist", "category": "Dermatological lesion or chronic skin care"},
+
+  {"text": "chest tightness palpitations fast heartbeat irregular pulse shortness of breath", "specialist": "Cardiologist", "category": "Cardiovascular rhythm or angina screening"},
+  {"text": "high blood pressure chest discomfort climbing stairs ankle swelling racing heart", "specialist": "Cardiologist", "category": "Hypertension or cardiac workload concern"},
+  {"text": "sharp chest pain radiating to left arm jaw sweating dizziness palpitations", "specialist": "Cardiologist", "category": "Urgent cardiac evaluation"},
+  {"text": "fluttering heartbeat skipped beats blood pressure spike chest pressure fatigue", "specialist": "Cardiologist", "category": "Arrhythmia or blood pressure evaluation"},
+
+  {"text": "knee joint pain stiff back lower back ache swelling after twist sports injury", "specialist": "Orthopedist", "category": "Musculoskeletal joint or spine strain"},
+  {"text": "shoulder pain wrist pain carpal tunnel fracture bone ache arthritis stiffness", "specialist": "Orthopedist", "category": "Orthopedic joint or bone inflammation"},
+  {"text": "ankle sprain heel pain hip stiffness joint swelling difficulty walking", "specialist": "Orthopedist", "category": "Joint mobility or ligament strain"},
+  {"text": "lower back pain neck stiffness joint ache muscle strain knee swelling", "specialist": "Orthopedist", "category": "Spine or musculoskeletal joint pain"},
+
+  {"text": "stomach cramps acid reflux heartburn bloating nausea diarrhea indigestion", "specialist": "Gastroenterologist", "category": "Upper GI reflux or gastritis"},
+  {"text": "abdominal pain constipation irritable bowel fatty food discomfort vomiting", "specialist": "Gastroenterologist", "category": "Gastrointestinal motility or digestive concern"},
+  {"text": "burning stomach pain acid reflux sour belching nausea bloating cramps", "specialist": "Gastroenterologist", "category": "Acid peptic or digestive inflammation"},
+  {"text": "loose motion diarrhea stomach ache gas cramps nausea after meals", "specialist": "Gastroenterologist", "category": "Acute gastroenteritis or digestive upset"},
+
+  {"text": "persistent dry cough wheezing shortness of breath asthma chest congestion", "specialist": "Pulmonologist", "category": "Airway reactivity or respiratory inflammation"},
+  {"text": "chronic cough phlegm bronchitis breathing difficulty noisy wheezing chest tightness", "specialist": "Pulmonologist", "category": "Bronchial or pulmonary evaluation"},
+  {"text": "wheezing breathlessness climbing stairs asthma inhaler cough deep breath pain", "specialist": "Pulmonologist", "category": "Lower respiratory airway evaluation"},
+  {"text": "shortness of breath persistent cough lung congestion sleep apnea snoring", "specialist": "Pulmonologist", "category": "Pulmonary airway or breathing concern"},
+
+  {"text": "ear pain ringing tinnitus sore throat sinus pressure blocked nose", "specialist": "ENT Specialist", "category": "Ear, nose, and sinus inflammation"},
+  {"text": "hoarse voice swollen tonsils difficulty swallowing nasal allergies sinus headache", "specialist": "ENT Specialist", "category": "Pharyngeal or allergic rhinitis concern"},
+  {"text": "blocked ear muffled hearing earache sore throat post nasal drip sinus", "specialist": "ENT Specialist", "category": "Middle ear or sinus congestion"},
+  {"text": "runny blocked nose sneezing sinus pain throat irritation voice hoarseness", "specialist": "ENT Specialist", "category": "Upper airway ENT evaluation"},
+
+  {"text": "eye redness itchy watery eyes blurry vision double vision eye strain", "specialist": "Ophthalmologist", "category": "Ocular surface irritation or refractive check"},
+  {"text": "dry eyes eye pain halos around lights floaters blurry vision decline", "specialist": "Ophthalmologist", "category": "Ophthalmic pressure or retinal check"},
+  {"text": "red itchy eyes swollen eyelid blurred vision sensitivity screen eye strain", "specialist": "Ophthalmologist", "category": "Conjunctival irritation or vision check"},
+  {"text": "blurry distance vision eye ache watery burning eyes flashes floaters", "specialist": "Ophthalmologist", "category": "Refractive or retinal eye evaluation"},
+
+  {"text": "mild fever body ache cold sore throat fatigue chills runny nose", "specialist": "General Physician", "category": "Viral upper respiratory or systemic febrile illness"},
+  {"text": "low grade fever tiredness body pain seasonal flu weakness loss of appetite", "specialist": "General Physician", "category": "General primary care assessment"},
+  {"text": "fever chills body ache headache fatigue mild cough viral cold", "specialist": "General Physician", "category": "Acute systemic viral syndrome"},
+  {"text": "general weakness feverish feeling dehydration fatigue body soreness checkup", "specialist": "General Physician", "category": "General health screening"},
+
+  {"text": "excessive thirst frequent urination unexplained fatigue thyroid weight gain", "specialist": "Endocrinologist", "category": "Metabolic glycemic or thyroid screen"},
+  {"text": "high blood sugar thirst frequent urination slow healing fatigue diabetes check", "specialist": "Endocrinologist", "category": "Glycemic control or diabetes evaluation"},
+  {"text": "hypothyroid weight gain hair thinning cold intolerance thyroid fatigue", "specialist": "Endocrinologist", "category": "Thyroid hormone regulation check"},
+  {"text": "hormonal imbalance thyroid neck swelling sugar spikes unexplained weight change", "specialist": "Endocrinologist", "category": "Endocrine hormone assessment"},
+
+  {"text": "persistent anxiety low mood insomnia panic attacks overwhelming stress", "specialist": "Psychiatrist", "category": "Stress, mood, or sleep regulation support"},
+  {"text": "trouble sleeping insomnia racing thoughts anxiety chest panic restlessness", "specialist": "Psychiatrist", "category": "Anxiety or sleep disorder support"},
+  {"text": "sadness low energy loss of interest stress burnout mood swings insomnia", "specialist": "Psychiatrist", "category": "Depressive mood or stress counseling"},
+  {"text": "frequent panic attacks nervousness poor sleep worry mental exhaustion", "specialist": "Psychiatrist", "category": "Behavioral health & anxiety support"}
+]

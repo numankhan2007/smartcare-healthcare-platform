@@ -1,0 +1,144 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: smartcare
+      POSTGRES_USER: ${DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./database/01_init_schemas.sql:/docker-entrypoint-initdb.d/01_init_schemas.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-postgres} -d smartcare"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  user-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: user-service
+    environment:
+      SERVER_PORT: 8081
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      DB_URL: jdbc:postgresql://postgres:5432/smartcare
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      JWT_SECRET: ${JWT_SECRET:-smartcare-local-dev-secret-change-me-32bytes-minimum}
+    ports: ["8081:8081"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  patient-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: patient-service
+    environment:
+      SERVER_PORT: 8082
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      DB_URL: jdbc:postgresql://postgres:5432/smartcare
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      JWT_SECRET: ${JWT_SECRET:-smartcare-local-dev-secret-change-me-32bytes-minimum}
+    ports: ["8082:8082"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  hospital-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: hospital-service
+    environment:
+      SERVER_PORT: 8083
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      DB_URL: jdbc:postgresql://postgres:5432/smartcare
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      JWT_SECRET: ${JWT_SECRET:-smartcare-local-dev-secret-change-me-32bytes-minimum}
+    ports: ["8083:8083"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  caretaker-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: caretaker-service
+    environment:
+      SERVER_PORT: 8084
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      DB_URL: jdbc:postgresql://postgres:5432/smartcare
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      JWT_SECRET: ${JWT_SECRET:-smartcare-local-dev-secret-change-me-32bytes-minimum}
+    ports: ["8084:8084"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  health-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: health-service
+    environment:
+      SERVER_PORT: 8085
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      DB_URL: jdbc:postgresql://postgres:5432/smartcare
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      JWT_SECRET: ${JWT_SECRET:-smartcare-local-dev-secret-change-me-32bytes-minimum}
+    ports: ["8085:8085"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  ai-service:
+    build:
+      context: ./ai-service
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+    ports: ["8000:8000"]
+
+  api-gateway:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: api-gateway
+    environment:
+      SERVER_PORT: 8080
+      USER_SERVICE_URL: http://user-service:8081
+      PATIENT_SERVICE_URL: http://patient-service:8082
+      HOSPITAL_SERVICE_URL: http://hospital-service:8083
+      CARETAKER_SERVICE_URL: http://caretaker-service:8084
+      HEALTH_SERVICE_URL: http://health-service:8085
+      AI_SERVICE_URL: http://ai-service:8000
+    ports: ["8080:8080"]
+    depends_on:
+      - user-service
+      - patient-service
+      - hospital-service
+      - caretaker-service
+      - health-service
+      - ai-service
+
+  frontend:
+    build:
+      context: ./frontend
+    ports: ["5173:80"]
+    depends_on:
+      - api-gateway

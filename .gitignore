@@ -1,15 +1,38 @@
 # Java / Maven
 target/
 *.class
+.m2repo/
+*.jar
+*.war
 
-# IntelliJ IDEA
+# IDE & OS
 .idea/
 *.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Node / Frontend
+node_modules/
+dist/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Python / AI Service
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
 
 # Environment files and secrets
 .env
 .env.*
 !.env.example
 
-# Logs
+# Logs & local DB files
 *.log
+*.db
+*.mv.db
+*.trace.db

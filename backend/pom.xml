@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+	<groupId>com.smartcare</groupId>
+	<artifactId>smartcare-backend</artifactId>
+	<version>0.0.1-SNAPSHOT</version>
+	<packaging>pom</packaging>
+	<name>SmartCare Backend Microservices</name>
+	<modules>
+		<module>user-service</module>
+		<module>patient-service</module>
+		<module>hospital-service</module>
+		<module>caretaker-service</module>
+		<module>health-service</module>
+		<module>api-gateway</module>
+	</modules>
+</project>

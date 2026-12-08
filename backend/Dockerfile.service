@@ -1,0 +1,11 @@
+FROM maven:3.9-eclipse-temurin-17 AS build
+ARG SERVICE=user-service
+WORKDIR /workspace
+COPY . .
+RUN mvn -f ${SERVICE}/pom.xml clean package -DskipTests
+
+FROM eclipse-temurin:17-jre-jammy
+ARG SERVICE=user-service
+WORKDIR /app
+COPY --from=build /workspace/${SERVICE}/target/*.jar app.jar
+ENTRYPOINT ["java", "-jar", "app.jar"]

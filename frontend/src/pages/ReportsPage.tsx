@@ -1,0 +1,224 @@
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { AlertCircle, CheckCircle2, FileText, Upload } from 'lucide-react';
+import { ReportAnalysisResponse, smartcareApi } from '../lib/api';
+import { MedicalDisclaimer } from '../components/MedicalDisclaimer';
+
+const SAMPLE_LAB_REPORT = `Complete Blood Count (CBC) & Lipid Profile
+Hemoglobin: 10.8 g/dL
+WBC: 7.4 x10^3/uL
+Platelets: 240 x10^3/uL
+Fasting Glucose: 112 mg/dL
+HbA1c: 5.9 %
+LDL Cholesterol: 142 mg/dL
+HDL Cholesterol: 48 mg/dL
+Triglycerides: 165 mg/dL
+Vitamin D: 21 ng/mL`;
+
+export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) {
+  const [reportText, setReportText] = useState('');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<ReportAnalysisResponse | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!selectedFile && reportText.trim().length < 5) {
+      setError('Upload a lab report file (.txt, .csv, .pdf) or paste report text.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      let res: ReportAnalysisResponse;
+      if (selectedFile) {
+        const fd = new FormData();
+        fd.append('file', selectedFile);
+        if (reportText.trim()) fd.append('report_text', reportText.trim());
+        res = await smartcareApi.analyzeReportUpload(fd);
+      } else {
+        res = await smartcareApi.analyzeReportText(reportText.trim());
+      }
+      setResult(res);
+      onAnnounce(`Report explained. Found ${res.markers.length} clinical biomarkers.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to analyze report.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold text-[var(--color-ink)]">Medical Report Clarity</h1>
+        <p className="mt-1 text-sm text-[var(--color-ink-muted)] max-w-[65ch]">
+          Upload a blood panel or paste clinical lab text to see plain-language biomarker explanations and terminology guides.
+        </p>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-12">
+        <form onSubmit={handleSubmit} className="sc-card p-5 sm:p-6 space-y-5 lg:col-span-5">
+          <div className="space-y-1.5">
+            <label htmlFor="report-file" className="block text-sm font-medium text-[var(--color-ink)]">
+              Upload report file (.txt, .csv, .pdf)
+            </label>
+            <input
+              id="report-file"
+              type="file"
+              accept=".txt,.csv,.json,.pdf"
+              onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+              className="block w-full text-xs text-[var(--color-ink-muted)] file:mr-3 file:rounded-lg file:border file:border-[var(--color-border-strong)] file:bg-white file:px-3 file:py-2 file:text-xs file:font-medium file:text-[var(--color-ink)]"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="report-text" className="text-sm font-medium text-[var(--color-ink)]">
+                Or paste lab report text
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setReportText(SAMPLE_LAB_REPORT);
+                  setSelectedFile(null);
+                }}
+                className="text-xs font-medium text-[var(--color-primary)] hover:underline"
+              >
+                Load sample CBC &amp; Lipid report
+              </button>
+            </div>
+            <textarea
+              id="report-text"
+              rows={7}
+              value={reportText}
+              onChange={(e) => setReportText(e.target.value)}
+              placeholder="Paste lab values such as Hemoglobin: 11.5 g/dL, LDL: 140 mg/dL..."
+              className="sc-input font-mono-tabular text-xs resize-y"
+            />
+          </div>
+
+          {error && (
+            <p role="alert" className="rounded-lg bg-[var(--color-danger-soft)] px-3 py-2 text-xs text-[var(--color-danger)]">
+              {error}
+            </p>
+          )}
+
+          <button type="submit" disabled={loading} className="sc-btn-primary w-full inline-flex items-center justify-center gap-2">
+            <Upload className="h-4 w-4" aria-hidden="true" />
+            <span>{loading ? 'Simplifying report...' : 'Explain Medical Report'}</span>
+          </button>
+        </form>
+
+        <div className="lg:col-span-7 space-y-5">
+          {result ? (
+            <section className="sc-card-gradient p-5 sm:p-6 space-y-5" aria-label="Simplified report analysis">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] pb-3">
+                <div className="flex items-center gap-2">
+                  <FileText className="h-5 w-5 text-[var(--color-primary)]" aria-hidden="true" />
+                  <h2 className="text-lg font-semibold text-[var(--color-ink)] m-0">{result.filename}</h2>
+                </div>
+                <span className="rounded-full bg-[var(--sc-slate-100)] px-3 py-1 text-xs font-medium text-[var(--color-ink)]">
+                  Suggested Follow-up: {result.recommended_specialist}
+                </span>
+              </div>
+
+              <p className="text-sm text-[var(--color-ink-secondary)] m-0">{result.summary}</p>
+
+              {result.markers.length > 0 && (
+                <div tabIndex={0} role="region" aria-labelledby="biomarkers-caption" className="sc-table-region rounded-xl border border-[var(--color-border)] bg-white">
+                  <table className="sc-table sc-table--responsive text-left text-xs">
+                    <caption id="biomarkers-caption" className="visually-hidden">
+                      Extracted laboratory biomarkers and reference intervals
+                    </caption>
+                    <thead>
+                      <tr className="border-b border-[var(--color-border)] text-[var(--color-ink-muted)]">
+                        <th scope="col" className="px-4 py-3 font-semibold">Marker</th>
+                        <th scope="col" className="px-4 py-3 font-semibold">Value</th>
+                        <th scope="col" className="px-4 py-3 font-semibold">Reference</th>
+                        <th scope="col" className="px-4 py-3 font-semibold">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {result.markers.map((m) => (
+                        <tr key={m.key} className="border-b border-[var(--color-border)] last:border-none">
+                          <th scope="row" className="px-4 py-3 font-medium text-[var(--color-ink)]">
+                            <div>{m.name}</div>
+                            <div className="font-normal text-[11px] text-[var(--color-ink-muted)]">{m.plain_explanation}</div>
+                          </th>
+                          <td data-label="Value" className="px-4 py-3 font-mono-tabular text-[var(--color-ink)]">
+                            {m.value} {m.unit}
+                          </td>
+                          <td data-label="Reference" className="px-4 py-3 font-mono-tabular text-[var(--color-ink-muted)]">
+                            {m.reference_range}
+                          </td>
+                          <td data-label="Status" className="px-4 py-3">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                                m.status === 'NORMAL'
+                                  ? 'bg-[var(--color-success-soft)] text-[var(--color-success)]'
+                                  : 'bg-[var(--color-warning-soft)] text-[var(--color-warning)]'
+                              }`}
+                            >
+                              {m.status === 'NORMAL' ? (
+                                <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                              ) : (
+                                <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                              )}
+                              <span>{m.status}</span>
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {result.explained_terms.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-sm font-semibold text-[var(--color-ink)]">Medical Terms Explained</h3>
+                  <dl className="grid gap-2 sm:grid-cols-2 m-0">
+                    {result.explained_terms.map((t) => (
+                      <div key={t.term} className="rounded-lg border border-[var(--color-border)] bg-white p-3 text-xs">
+                        <dt className="font-semibold text-[var(--color-ink)]">{t.term}</dt>
+                        <dd className="m-0 mt-1 text-[var(--color-ink-muted)]">{t.explanation}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <Link
+                  to={`/hospitals?specialty=${encodeURIComponent(result.recommended_specialist)}`}
+                  className="sc-btn-secondary text-xs"
+                >
+                  Find {result.recommended_specialist}s Nearby
+                </Link>
+              </div>
+            </section>
+          ) : (
+            <div className="sc-card p-6 space-y-4">
+              <img
+                src="/images/report-clarity.webp"
+                alt=""
+                width={640}
+                height={400}
+                className="w-full h-44 rounded-xl object-cover border border-[var(--color-border)]"
+              />
+              <h2 className="text-lg font-semibold text-[var(--color-ink)]">Plain-Language Lab Translation</h2>
+              <p className="text-sm text-[var(--color-ink-muted)] m-0">
+                SmartCare parses CBC, Lipid, Glycemic (HbA1c, Fasting Glucose), Thyroid, Kidney, Liver, and Vitamin panels into clear reference comparisons without confusing medical abbreviations.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <MedicalDisclaimer text={result?.disclaimer} />
+    </div>
+  );
+}
