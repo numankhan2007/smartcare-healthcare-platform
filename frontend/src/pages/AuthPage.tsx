@@ -53,9 +53,9 @@ export function AuthPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
   }
 
   return (
-    <div className="mx-auto max-w-md py-4 sm:py-8">
+    <div className="mx-auto max-w-lg py-4 sm:py-10">
       <div className="sc-card-gradient overflow-hidden">
-        <div className="h-16 sm:h-24 w-full overflow-hidden border-b border-[var(--color-border)] bg-[var(--sc-slate-50)]">
+        <div className="h-20 sm:h-28 w-full overflow-hidden border-b border-[var(--color-border)] bg-[var(--sc-slate-50)]">
           <img
             src="/images/hero-navigation.webp"
             alt=""
@@ -66,26 +66,26 @@ export function AuthPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
         </div>
 
         <div className="p-6 sm:p-8 space-y-6">
-          <div className="space-y-1 text-center">
-            <div className="mx-auto inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
+          <div className="space-y-1.5 text-center">
+            <div className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
               <Lock className="h-5 w-5" aria-hidden="true" />
             </div>
-            <h1 className="text-2xl font-semibold text-[var(--color-ink)] m-0">
+            <h1 className="text-2xl sm:text-3xl font-semibold text-[var(--color-ink)] m-0">
               {mode === 'login' ? 'Sign in to SmartCare' : 'Create SmartCare Account'}
             </h1>
-            <p className="text-xs text-[var(--color-ink-muted)] m-0">
+            <p className="text-sm sm:text-base text-[var(--color-ink-muted)] m-0">
               Access personalized symptom history, caregiver SOS, and diet tracking.
             </p>
           </div>
 
-          <div className="grid grid-cols-2 rounded-xl border border-[var(--color-border)] bg-white p-1 text-xs font-medium">
+          <div className="grid grid-cols-2 rounded-xl border border-[var(--color-border)] bg-white p-1 text-sm font-medium">
             <button
               type="button"
               onClick={() => {
                 setMode('login');
                 setError(null);
               }}
-              className={`min-h-10 rounded-lg transition-colors ${
+              className={`min-h-11 rounded-lg transition-colors ${
                 mode === 'login' ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary)]' : 'text-[var(--color-ink-muted)]'
               }`}
             >
@@ -97,7 +97,7 @@ export function AuthPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
                 setMode('register');
                 setError(null);
               }}
-              className={`min-h-10 rounded-lg transition-colors ${
+              className={`min-h-11 rounded-lg transition-colors ${
                 mode === 'register' ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary)]' : 'text-[var(--color-ink-muted)]'
               }`}
             >
@@ -203,16 +203,16 @@ export function AuthPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
             </p>
           )}
 
-          <button type="submit" disabled={loading} className="sc-btn-primary w-full text-sm">
+          <button type="submit" disabled={loading} className="sc-btn-primary w-full text-base">
             {loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
           </button>
         </form>
 
-          <div className="border-t border-[var(--color-border)] pt-3 text-center">
+          <div className="border-t border-[var(--color-border)] pt-4 text-center">
             <button
               type="button"
               onClick={fillDemoPatient}
-              className="text-xs font-medium text-[var(--color-primary)] hover:underline"
+              className="text-sm font-medium text-[var(--color-primary)] hover:underline"
             >
               Fill Demo Patient Credentials (arun@smartcare.health)
             </button>

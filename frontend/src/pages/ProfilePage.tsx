@@ -62,23 +62,23 @@ export function ProfilePage({ onAnnounce }: { onAnnounce: (msg: string) => void 
   }
 
   return (
-    <div className="space-y-6 max-w-3xl">
-      <div className="space-y-1">
-        <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+    <div className="space-y-6 max-w-4xl">
+      <div className="space-y-1.5">
+        <span className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-[var(--color-primary)]">
           Patient Record
         </span>
-        <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-3xl m-0">
+        <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-4xl m-0">
           Patient Health Profile
         </h1>
-        <p className="mt-1 text-sm text-[var(--color-ink-muted)] m-0">
+        <p className="mt-1 text-base text-[var(--color-ink-muted)] m-0">
           Account: <strong>{user.fullName}</strong> ({user.email}) &middot; Role: <span className="font-mono-tabular">{user.role}</span>
         </p>
       </div>
 
-      <form onSubmit={handleSave} className="sc-card p-5 sm:p-6 space-y-4">
+      <form onSubmit={handleSave} className="sc-card p-6 sm:p-7 space-y-5">
         <div className="grid gap-4 sm:grid-cols-3">
-          <div className="space-y-1">
-            <label htmlFor="prof-age" className="block text-xs font-medium text-[var(--color-ink)]">
+          <div className="space-y-1.5">
+            <label htmlFor="prof-age" className="block text-sm font-medium text-[var(--color-ink)]">
               Age
             </label>
             <input
@@ -87,22 +87,22 @@ export function ProfilePage({ onAnnounce }: { onAnnounce: (msg: string) => void 
               inputMode="numeric"
               value={profile.age ?? ''}
               onChange={(e) => setProfile({ ...profile, age: e.target.value ? Number(e.target.value) : null })}
-              className="sc-input text-sm"
+              className="sc-input text-base"
             />
           </div>
-          <div className="space-y-1">
-            <label htmlFor="prof-gender" className="block text-xs font-medium text-[var(--color-ink)]">
+          <div className="space-y-1.5">
+            <label htmlFor="prof-gender" className="block text-sm font-medium text-[var(--color-ink)]">
               Gender
             </label>
             <input
               id="prof-gender"
               value={profile.gender ?? ''}
               onChange={(e) => setProfile({ ...profile, gender: e.target.value })}
-              className="sc-input text-sm"
+              className="sc-input text-base"
             />
           </div>
-          <div className="space-y-1">
-            <label htmlFor="prof-blood" className="block text-xs font-medium text-[var(--color-ink)]">
+          <div className="space-y-1.5">
+            <label htmlFor="prof-blood" className="block text-sm font-medium text-[var(--color-ink)]">
               Blood Group
             </label>
             <input
@@ -110,14 +110,14 @@ export function ProfilePage({ onAnnounce }: { onAnnounce: (msg: string) => void 
               value={profile.bloodGroup ?? ''}
               onChange={(e) => setProfile({ ...profile, bloodGroup: e.target.value })}
               placeholder="e.g., O+"
-              className="sc-input text-sm"
+              className="sc-input text-base"
             />
           </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1">
-            <label htmlFor="prof-height" className="block text-xs font-medium text-[var(--color-ink)]">
+          <div className="space-y-1.5">
+            <label htmlFor="prof-height" className="block text-sm font-medium text-[var(--color-ink)]">
               Height (cm)
             </label>
             <input
@@ -126,11 +126,11 @@ export function ProfilePage({ onAnnounce }: { onAnnounce: (msg: string) => void 
               inputMode="decimal"
               value={profile.heightCm ?? ''}
               onChange={(e) => setProfile({ ...profile, heightCm: e.target.value ? Number(e.target.value) : null })}
-              className="sc-input text-sm"
+              className="sc-input text-base"
             />
           </div>
-          <div className="space-y-1">
-            <label htmlFor="prof-weight" className="block text-xs font-medium text-[var(--color-ink)]">
+          <div className="space-y-1.5">
+            <label htmlFor="prof-weight" className="block text-sm font-medium text-[var(--color-ink)]">
               Weight (kg)
             </label>
             <input
@@ -139,13 +139,13 @@ export function ProfilePage({ onAnnounce }: { onAnnounce: (msg: string) => void 
               inputMode="decimal"
               value={profile.weightKg ?? ''}
               onChange={(e) => setProfile({ ...profile, weightKg: e.target.value ? Number(e.target.value) : null })}
-              className="sc-input text-sm"
+              className="sc-input text-base"
             />
           </div>
         </div>
 
-        <div className="space-y-1">
-          <label htmlFor="prof-allergies" className="block text-xs font-medium text-[var(--color-ink)]">
+        <div className="space-y-1.5">
+          <label htmlFor="prof-allergies" className="block text-sm font-medium text-[var(--color-ink)]">
             Known Allergies
           </label>
           <textarea
@@ -154,12 +154,12 @@ export function ProfilePage({ onAnnounce }: { onAnnounce: (msg: string) => void 
             value={profile.allergies ?? ''}
             onChange={(e) => setProfile({ ...profile, allergies: e.target.value })}
             placeholder="e.g., Penicillin, peanuts"
-            className="sc-input text-sm"
+            className="sc-input text-base"
           />
         </div>
 
-        <div className="space-y-1">
-          <label htmlFor="prof-chronic" className="block text-xs font-medium text-[var(--color-ink)]">
+        <div className="space-y-1.5">
+          <label htmlFor="prof-chronic" className="block text-sm font-medium text-[var(--color-ink)]">
             Chronic Conditions &amp; Medications
           </label>
           <textarea
@@ -167,12 +167,12 @@ export function ProfilePage({ onAnnounce }: { onAnnounce: (msg: string) => void 
             rows={2}
             value={profile.chronicConditions ?? ''}
             onChange={(e) => setProfile({ ...profile, chronicConditions: e.target.value })}
-            className="sc-input text-sm"
+            className="sc-input text-base"
           />
         </div>
 
-        <div className="space-y-1">
-          <label htmlFor="prof-notes" className="block text-xs font-medium text-[var(--color-ink)]">
+        <div className="space-y-1.5">
+          <label htmlFor="prof-notes" className="block text-sm font-medium text-[var(--color-ink)]">
             Emergency Caregiver Notes
           </label>
           <textarea
@@ -180,22 +180,22 @@ export function ProfilePage({ onAnnounce }: { onAnnounce: (msg: string) => void 
             rows={2}
             value={profile.emergencyNotes ?? ''}
             onChange={(e) => setProfile({ ...profile, emergencyNotes: e.target.value })}
-            className="sc-input text-sm"
+            className="sc-input text-base"
           />
         </div>
 
         {error && (
-          <p role="alert" className="rounded-lg bg-[var(--color-danger-soft)] px-3 py-2 text-xs text-[var(--color-danger)]">
+          <p role="alert" className="rounded-lg bg-[var(--color-danger-soft)] px-3.5 py-2.5 text-sm text-[var(--color-danger)]">
             {error}
           </p>
         )}
         {savedMsg && (
-          <p role="status" className="rounded-lg bg-[var(--color-success-soft)] px-3 py-2 text-xs text-[var(--color-success)]">
+          <p role="status" className="rounded-lg bg-[var(--color-success-soft)] px-3.5 py-2.5 text-sm text-[var(--color-success)]">
             {savedMsg}
           </p>
         )}
 
-        <button type="submit" className="sc-btn-primary inline-flex items-center gap-2 text-sm">
+        <button type="submit" className="sc-btn-primary inline-flex items-center gap-2 text-base">
           <Save className="h-4 w-4" aria-hidden="true" />
           <span>Save Health Profile</span>
         </button>

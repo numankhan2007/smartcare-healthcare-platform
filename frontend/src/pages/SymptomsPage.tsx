@@ -113,35 +113,35 @@ export function SymptomsPage({ onAnnounce }: { onAnnounce: (msg: string) => void
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-1.5">
-        <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+        <span className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-[var(--color-primary)]">
           Symptom Triage
         </span>
-        <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-3xl m-0">
+        <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-4xl m-0">
           AI Symptom Assessment
         </h1>
-        <p className="mt-1 text-sm text-[var(--color-ink-muted)] max-w-[65ch] m-0">
+        <p className="mt-1 text-base leading-relaxed text-[var(--color-ink-muted)] max-w-[65ch] m-0">
           Describe what you are experiencing via text or voice to receive preliminary care categories and a specialist recommendation.
         </p>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12 items-start">
-        <form onSubmit={handleSubmit} className="sc-card p-5 sm:p-6 space-y-5 lg:col-span-6">
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="symptoms-text" className="text-sm font-medium text-[var(--color-ink)]">
+        <form onSubmit={handleSubmit} className="sc-card p-6 sm:p-7 space-y-5 lg:col-span-6">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="symptoms-text" className="text-base font-medium text-[var(--color-ink)]">
                 Describe your symptoms <span aria-hidden="true">*</span>
               </label>
               <button
                 type="button"
                 onClick={startDictation}
                 aria-pressed={listening}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--color-border-strong)] bg-white px-2.5 py-1 text-xs font-medium text-[var(--color-primary)] hover:bg-[var(--color-primary-soft)]"
+                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--color-border-strong)] bg-white px-3 py-1.5 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-primary-soft)]"
               >
-                {listening ? <MicOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Mic className="h-3.5 w-3.5" aria-hidden="true" />}
+                {listening ? <MicOff className="h-4 w-4 shrink-0" aria-hidden="true" /> : <Mic className="h-4 w-4 shrink-0" aria-hidden="true" />}
                 <span>{listening ? 'Listening...' : 'Speak symptoms'}</span>
               </button>
             </div>
-            <span id="symptoms-hint" className="block text-xs text-[var(--color-ink-muted)]">
+            <span id="symptoms-hint" className="block text-sm text-[var(--color-ink-muted)]">
               Example: &ldquo;I have had a throbbing headache with mild nausea for 3 days.&rdquo;
             </span>
             <textarea
@@ -160,7 +160,7 @@ export function SymptomsPage({ onAnnounce }: { onAnnounce: (msg: string) => void
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <label htmlFor="patient-age" className="block text-sm font-medium text-[var(--color-ink)]">
+              <label htmlFor="patient-age" className="block text-sm sm:text-base font-medium text-[var(--color-ink)]">
                 Age (years)
               </label>
               <input
@@ -177,7 +177,7 @@ export function SymptomsPage({ onAnnounce }: { onAnnounce: (msg: string) => void
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="symptom-duration" className="block text-sm font-medium text-[var(--color-ink)]">
+              <label htmlFor="symptom-duration" className="block text-sm sm:text-base font-medium text-[var(--color-ink)]">
                 Duration
               </label>
               <input
@@ -192,13 +192,13 @@ export function SymptomsPage({ onAnnounce }: { onAnnounce: (msg: string) => void
             </div>
           </div>
 
-          <fieldset className="space-y-2 border-0 p-0 m-0">
-            <legend className="text-sm font-medium text-[var(--color-ink)]">Symptom severity</legend>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <fieldset className="space-y-2.5 border-0 p-0 m-0">
+            <legend className="text-sm sm:text-base font-medium text-[var(--color-ink)]">Symptom severity</legend>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {SEVERITIES.map((sev) => (
                 <label
                   key={sev}
-                  className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-xs font-medium cursor-pointer transition-colors ${
+                  className={`flex min-h-11 items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-medium cursor-pointer transition-colors ${
                     severity === sev
                       ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
                       : 'border-[var(--color-border)] bg-white text-[var(--color-ink-muted)] hover:border-[var(--color-border-strong)]'
@@ -328,12 +328,12 @@ export function SymptomsPage({ onAnnounce }: { onAnnounce: (msg: string) => void
                   className="aspect-[16/10] w-full object-cover"
                 />
               </div>
-              <div className="p-5 sm:p-6 space-y-3">
-                <h2 className="text-lg font-semibold text-[var(--color-ink)] m-0">How SmartCare Triage Works</h2>
-                <p className="text-sm leading-relaxed text-[var(--color-ink-muted)] m-0">
+              <div className="p-6 sm:p-7 space-y-3">
+                <h2 className="text-xl font-semibold text-[var(--color-ink)] m-0">How SmartCare Triage Works</h2>
+                <p className="text-base leading-relaxed text-[var(--color-ink-muted)] m-0">
                   Enter your symptoms, optional age, duration, and severity. Our ML triage model classifies relevant medical specialist departments and highlights red-flag indicators requiring prompt care.
                 </p>
-                <ul className="m-0 list-disc space-y-1 pl-5 text-xs text-[var(--color-ink-muted)]">
+                <ul className="m-0 list-disc space-y-1.5 pl-5 text-sm text-[var(--color-ink-muted)]">
                   <li>Preliminary specialist match (e.g., Cardiology, Neurology, Dermatology)</li>
                   <li>Practical questions &amp; notes to prepare before your visit</li>
                   <li>Direct handoff to nearby doctor and clinic search</li>

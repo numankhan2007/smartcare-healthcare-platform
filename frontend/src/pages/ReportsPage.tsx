@@ -52,22 +52,22 @@ export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void 
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+      <div className="space-y-1.5">
+        <span className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-[var(--color-primary)]">
           Lab Translation
         </span>
-        <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-3xl m-0">
+        <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-4xl m-0">
           Medical Report Clarity
         </h1>
-        <p className="mt-1 text-sm text-[var(--color-ink-muted)] max-w-[65ch] m-0">
+        <p className="mt-1 text-base leading-relaxed text-[var(--color-ink-muted)] max-w-[65ch] m-0">
           Upload a blood panel or paste clinical lab text to see plain-language biomarker explanations and terminology guides.
         </p>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12 items-start">
-        <form onSubmit={handleSubmit} className="sc-card p-5 sm:p-6 space-y-5 lg:col-span-5">
-          <div className="space-y-1.5 rounded-xl border border-dashed border-[var(--color-border-strong)] bg-[var(--sc-slate-25)] p-3.5">
-            <label htmlFor="report-file" className="block text-sm font-medium text-[var(--color-ink)]">
+        <form onSubmit={handleSubmit} className="sc-card p-6 sm:p-7 space-y-5 lg:col-span-5">
+          <div className="space-y-2 rounded-xl border border-dashed border-[var(--color-border-strong)] bg-[var(--sc-slate-25)] p-4">
+            <label htmlFor="report-file" className="block text-base font-medium text-[var(--color-ink)]">
               Upload report file (.txt, .csv, .pdf)
             </label>
             <input
@@ -75,13 +75,13 @@ export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void 
               type="file"
               accept=".txt,.csv,.json,.pdf"
               onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-              className="block w-full text-xs text-[var(--color-ink-muted)] file:mr-3 file:min-h-9 file:rounded-lg file:border file:border-[var(--color-border-strong)] file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[var(--color-ink)]"
+              className="block w-full text-sm text-[var(--color-ink-muted)] file:mr-3 file:min-h-10 file:rounded-lg file:border file:border-[var(--color-border-strong)] file:bg-white file:px-3.5 file:py-2 file:text-sm file:font-medium file:text-[var(--color-ink)]"
             />
           </div>
 
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="report-text" className="text-sm font-medium text-[var(--color-ink)]">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="report-text" className="text-base font-medium text-[var(--color-ink)]">
                 Or paste lab report text
               </label>
               <button
@@ -90,7 +90,7 @@ export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void 
                   setReportText(SAMPLE_LAB_REPORT);
                   setSelectedFile(null);
                 }}
-                className="text-xs font-medium text-[var(--color-primary)] hover:underline"
+                className="text-sm font-medium text-[var(--color-primary)] hover:underline"
               >
                 Load sample CBC &amp; Lipid report
               </button>
@@ -101,7 +101,7 @@ export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void 
               value={reportText}
               onChange={(e) => setReportText(e.target.value)}
               placeholder="Paste lab values such as Hemoglobin: 11.5 g/dL, LDL: 140 mg/dL..."
-              className="sc-input font-mono-tabular text-xs resize-y"
+              className="sc-input font-mono-tabular text-sm resize-y"
             />
           </div>
 
@@ -216,17 +216,17 @@ export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void 
                   className="aspect-[16/10] w-full object-cover"
                 />
               </div>
-              <div className="p-5 sm:p-6 space-y-3">
-                <h2 className="text-lg font-semibold text-[var(--color-ink)] m-0">Plain-Language Lab Translation</h2>
-                <p className="text-sm leading-relaxed text-[var(--color-ink-muted)] m-0">
+              <div className="p-6 sm:p-7 space-y-3.5">
+                <h2 className="text-xl font-semibold text-[var(--color-ink)] m-0">Plain-Language Lab Translation</h2>
+                <p className="text-base leading-relaxed text-[var(--color-ink-muted)] m-0">
                   SmartCare translates complex lab panels into structured reference ranges and everyday clinical summaries.
                 </p>
-                <div className="flex flex-wrap gap-1.5 pt-1">
+                <div className="flex flex-wrap gap-2 pt-1">
                   {['CBC Panel', 'Lipid Profile', 'HbA1c & Glucose', 'Thyroid (TSH)', 'Kidney & Liver', 'Vitamin D / B12'].map(
                     (panel) => (
                       <span
                         key={panel}
-                        className="rounded-full border border-[var(--color-border)] bg-[var(--sc-slate-25)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-ink-secondary)]"
+                        className="rounded-full border border-[var(--color-border)] bg-[var(--sc-slate-25)] px-3 py-1 text-xs sm:text-sm font-medium text-[var(--color-ink-secondary)]"
                       >
                         {panel}
                       </span>

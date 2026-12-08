@@ -122,21 +122,21 @@ export function DietPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-1">
-          <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+        <div className="space-y-1.5">
+          <span className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-[var(--color-primary)]">
             Daily Nutrition
           </span>
-          <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-3xl m-0">
+          <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-4xl m-0">
             Diet &amp; Calorie Tracking
           </h1>
-          <p className="mt-1 text-sm text-[var(--color-ink-muted)] max-w-[65ch] m-0">
+          <p className="mt-1 text-base leading-relaxed text-[var(--color-ink-muted)] max-w-[65ch] m-0">
             Log daily meals and monitor estimated calories, protein, carbohydrates, fat, and fiber.
           </p>
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:flex sm:items-end">
           <div>
-            <label htmlFor="diet-date" className="block text-xs font-medium text-[var(--color-ink-muted)] mb-1">
+            <label htmlFor="diet-date" className="block text-sm font-medium text-[var(--color-ink-muted)] mb-1">
               Date
             </label>
             <input
@@ -144,11 +144,11 @@ export function DietPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="sc-input text-xs py-1.5"
+              className="sc-input text-sm py-2"
             />
           </div>
           <div>
-            <label htmlFor="diet-goal" className="block text-xs font-medium text-[var(--color-ink-muted)] mb-1">
+            <label htmlFor="diet-goal" className="block text-sm font-medium text-[var(--color-ink-muted)] mb-1">
               Daily Goal (kcal)
             </label>
             <input
@@ -157,7 +157,7 @@ export function DietPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
               inputMode="numeric"
               value={targetCalories}
               onChange={(e) => setTargetCalories(Math.max(500, Number(e.target.value) || 2000))}
-              className="sc-input text-xs py-1.5 sm:w-28 font-mono-tabular"
+              className="sc-input text-sm py-2 sm:w-32 font-mono-tabular"
             />
           </div>
         </div>
@@ -165,16 +165,16 @@ export function DietPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
 
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Log Meal Form */}
-        <form onSubmit={handleLogMeal} className="sc-card p-5 sm:p-6 space-y-4 lg:col-span-5">
-          <h2 className="text-base font-semibold text-[var(--color-ink)]">Record Food Intake</h2>
+        <form onSubmit={handleLogMeal} className="sc-card p-6 sm:p-7 space-y-4 lg:col-span-5">
+          <h2 className="text-lg font-semibold text-[var(--color-ink)]">Record Food Intake</h2>
 
-          <fieldset className="space-y-1.5 border-0 p-0 m-0">
-            <legend className="text-xs font-medium text-[var(--color-ink)]">Meal Slot</legend>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <fieldset className="space-y-2 border-0 p-0 m-0">
+            <legend className="text-sm font-medium text-[var(--color-ink)]">Meal Slot</legend>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {MEAL_TYPES.map((slot) => (
                 <label
                   key={slot}
-                  className={`flex items-center justify-center rounded-lg border py-2 text-xs font-medium cursor-pointer ${
+                  className={`flex min-h-11 items-center justify-center rounded-lg border py-2 text-xs sm:text-sm font-medium cursor-pointer ${
                     mealType === slot
                       ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
                       : 'border-[var(--color-border)] bg-white text-[var(--color-ink-muted)]'
@@ -274,21 +274,21 @@ export function DietPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
 
             <div className="flex-1 w-full space-y-3">
               <div className="flex justify-between items-baseline">
-                <h2 className="text-base font-semibold text-[var(--color-ink)] m-0">Daily Balance</h2>
-                <span className="font-mono-tabular text-xs text-[var(--color-ink-muted)]">
+                <h2 className="text-lg font-semibold text-[var(--color-ink)] m-0">Daily Balance</h2>
+                <span className="font-mono-tabular text-sm text-[var(--color-ink-muted)]">
                   Remaining: {summary?.remainingCalories ?? targetCalories} kcal
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {[
                   { label: 'Protein', val: `${summary?.macros.proteinG ?? 0}g` },
                   { label: 'Carbs', val: `${summary?.macros.carbsG ?? 0}g` },
                   { label: 'Fat', val: `${summary?.macros.fatG ?? 0}g` },
                   { label: 'Fiber', val: `${summary?.macros.fiberG ?? 0}g` },
                 ].map((macro) => (
-                  <div key={macro.label} className="rounded-lg border border-[var(--color-border)] bg-white p-2.5 text-center">
-                    <span className="block text-[11px] text-[var(--color-ink-muted)]">{macro.label}</span>
-                    <span className="block font-mono-tabular text-sm font-semibold text-[var(--color-ink)]">{macro.val}</span>
+                  <div key={macro.label} className="rounded-lg border border-[var(--color-border)] bg-white p-3 text-center">
+                    <span className="block text-xs text-[var(--color-ink-muted)]">{macro.label}</span>
+                    <span className="block font-mono-tabular text-base font-semibold text-[var(--color-ink)]">{macro.val}</span>
                   </div>
                 ))}
               </div>

@@ -71,14 +71,14 @@ export function HospitalsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+      <div className="space-y-1.5">
+        <span className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-[var(--color-primary)]">
           Facility Discovery
         </span>
-        <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-3xl m-0">
+        <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-4xl m-0">
           Nearby Hospitals &amp; Doctors
         </h1>
-        <p className="mt-1 text-sm text-[var(--color-ink-muted)] max-w-[65ch] m-0">
+        <p className="mt-1 text-base leading-relaxed text-[var(--color-ink-muted)] max-w-[65ch] m-0">
           Discover verified clinics and specialists filtered by distance radius, rating, emergency availability, and specialty.
         </p>
       </div>
@@ -87,10 +87,10 @@ export function HospitalsPage() {
       <search>
         <form
           onSubmit={(e) => e.preventDefault()}
-          className="sc-card p-4 sm:p-5 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-12 items-end"
+          className="sc-card p-5 sm:p-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-12 items-end"
         >
-          <div className="space-y-1 lg:col-span-3">
-            <label htmlFor="hospital-query" className="block text-xs font-medium text-[var(--color-ink)]">
+          <div className="space-y-1.5 lg:col-span-3">
+            <label htmlFor="hospital-query" className="block text-sm font-medium text-[var(--color-ink)]">
               Search clinic or doctor
             </label>
             <input
@@ -99,19 +99,19 @@ export function HospitalsPage() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="e.g., ClearView, Bengaluru"
-              className="sc-input text-sm"
+              className="sc-input text-base"
             />
           </div>
 
-          <div className="space-y-1 lg:col-span-2">
-            <label htmlFor="specialty-filter" className="block text-xs font-medium text-[var(--color-ink)]">
+          <div className="space-y-1.5 lg:col-span-2">
+            <label htmlFor="specialty-filter" className="block text-sm font-medium text-[var(--color-ink)]">
               Department
             </label>
             <select
               id="specialty-filter"
               value={specialty}
               onChange={(e) => setSpecialty(e.target.value)}
-              className="sc-input text-sm"
+              className="sc-input text-base"
             >
               <option value="">All specialties</option>
               {specializations.map((spec) => (
@@ -122,8 +122,8 @@ export function HospitalsPage() {
             </select>
           </div>
 
-          <div className="space-y-1 lg:col-span-2">
-            <label htmlFor="city-preset" className="block text-xs font-medium text-[var(--color-ink)]">
+          <div className="space-y-1.5 lg:col-span-2">
+            <label htmlFor="city-preset" className="block text-sm font-medium text-[var(--color-ink)]">
               City
             </label>
             <select
@@ -133,7 +133,7 @@ export function HospitalsPage() {
                 const [lat, lng] = e.target.value.split(',').map(Number);
                 if (!Number.isNaN(lat) && !Number.isNaN(lng)) setCoords({ lat, lng });
               }}
-              className="sc-input text-sm"
+              className="sc-input text-base"
             >
               {CITY_PRESETS.map((c) => (
                 <option key={c.label} value={`${c.lat},${c.lng}`}>
@@ -143,11 +143,11 @@ export function HospitalsPage() {
             </select>
           </div>
 
-          <div className="space-y-1 lg:col-span-3">
-            <label htmlFor="radius-range" className="block text-xs font-medium text-[var(--color-ink)] whitespace-nowrap">
+          <div className="space-y-1.5 lg:col-span-3">
+            <label htmlFor="radius-range" className="block text-sm font-medium text-[var(--color-ink)] whitespace-nowrap">
               Within <span className="font-mono-tabular">{radiusKm} km</span> &middot; Rating {minRating}+
             </label>
-            <div className="flex min-h-11 items-center gap-2">
+            <div className="flex min-h-12 items-center gap-2.5">
               <input
                 id="radius-range"
                 type="range"
@@ -162,7 +162,7 @@ export function HospitalsPage() {
                 aria-label="Minimum rating"
                 value={minRating}
                 onChange={(e) => setMinRating(e.target.value)}
-                className="h-11 shrink-0 rounded-lg border border-[var(--input-border)] bg-white px-2 text-xs"
+                className="h-12 shrink-0 rounded-lg border border-[var(--input-border)] bg-white px-2.5 text-sm"
               >
                 <option value="4.0">4.0+</option>
                 <option value="4.5">4.5+</option>
@@ -172,17 +172,17 @@ export function HospitalsPage() {
           </div>
 
           <div className="flex flex-col gap-2 lg:col-span-2">
-            <label className="inline-flex items-center gap-2 text-xs text-[var(--color-ink)] cursor-pointer whitespace-nowrap">
+            <label className="inline-flex items-center gap-2 text-sm text-[var(--color-ink)] cursor-pointer whitespace-nowrap">
               <input
                 type="checkbox"
                 checked={emergencyOnly}
                 onChange={(e) => setEmergencyOnly(e.target.checked)}
-                className="accent-[var(--color-primary)]"
+                className="h-4 w-4 accent-[var(--color-primary)]"
               />
               <span>24/7 emergency</span>
             </label>
-            <button type="button" onClick={useBrowserGps} className="sc-btn-secondary w-full text-xs">
-              <MapPin className="inline h-3.5 w-3.5 mr-1" aria-hidden="true" />
+            <button type="button" onClick={useBrowserGps} className="sc-btn-secondary w-full text-sm">
+              <MapPin className="inline h-4 w-4 mr-1.5" aria-hidden="true" />
               Use my GPS
             </button>
           </div>
@@ -196,16 +196,16 @@ export function HospitalsPage() {
             selectedId={selectedHospitalId}
             onSelect={(id) => setSelectedHospitalId(id)}
           />
-          <div className="space-y-3">
-            <h2 className="text-base font-semibold text-[var(--color-ink)]">
+          <div className="space-y-3.5">
+            <h2 className="text-lg font-semibold text-[var(--color-ink)]">
               Hospitals ({hospitals.length})
             </h2>
-            {loading && <p className="text-xs text-[var(--color-ink-muted)]">Searching nearby facilities...</p>}
+            {loading && <p className="text-sm text-[var(--color-ink-muted)]">Searching nearby facilities...</p>}
             {hospitals.map((h) => (
               <article
                 key={h.id}
                 onClick={() => setSelectedHospitalId(h.id)}
-                className={`sc-card cursor-pointer p-4 space-y-2 transition-all ${
+                className={`sc-card cursor-pointer p-5 space-y-2.5 transition-all ${
                   selectedHospitalId === h.id
                     ? 'border-[var(--color-primary)] ring-1 ring-[var(--color-primary)]'
                     : 'hover:border-[var(--color-border-strong)]'
@@ -213,30 +213,30 @@ export function HospitalsPage() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h3 className="text-sm font-semibold text-[var(--color-ink)] m-0 flex items-center gap-1.5">
+                    <h3 className="text-base font-semibold text-[var(--color-ink)] m-0 flex items-center gap-2">
                       <Building2 className="h-4 w-4 text-[var(--color-primary)]" aria-hidden="true" />
                       <span>{h.name}</span>
                     </h3>
-                    <p className="text-xs text-[var(--color-ink-muted)] m-0 mt-0.5">
+                    <p className="text-sm text-[var(--color-ink-muted)] m-0 mt-1">
                       {h.address}, {h.city}
                     </p>
                   </div>
                   <div className="text-right shrink-0">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--sc-slate-100)] px-2 py-0.5 text-xs font-medium text-[var(--color-ink)]">
-                      <Star className="h-3 w-3 text-[var(--color-warning)]" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--sc-slate-100)] px-2.5 py-1 text-sm font-medium text-[var(--color-ink)]">
+                      <Star className="h-3.5 w-3.5 text-[var(--color-warning)]" aria-hidden="true" />
                       <span className="font-mono-tabular">{h.rating.toFixed(1)}</span>
                     </span>
                     {h.distanceKm != null && (
-                      <span className="block mt-1 font-mono-tabular text-[11px] text-[var(--color-ink-muted)]">
+                      <span className="block mt-1 font-mono-tabular text-xs text-[var(--color-ink-muted)]">
                         {h.distanceKm} km
                       </span>
                     )}
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-ink-muted)]">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--color-ink-muted)]">
                   <span>{h.specialties.slice(0, 3).join(' · ')}</span>
-                  <span className="inline-flex items-center gap-1 font-mono-tabular text-[var(--color-ink)]">
-                    <Phone className="h-3 w-3" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 font-mono-tabular text-[var(--color-ink)]">
+                    <Phone className="h-3.5 w-3.5" aria-hidden="true" />
                     {h.phone}
                   </span>
                 </div>
@@ -245,41 +245,41 @@ export function HospitalsPage() {
           </div>
         </div>
 
-        <div className="lg:col-span-7 space-y-3">
-          <h2 className="text-base font-semibold text-[var(--color-ink)]">
+        <div className="lg:col-span-7 space-y-3.5">
+          <h2 className="text-lg font-semibold text-[var(--color-ink)]">
             Matching Specialists ({doctors.length})
           </h2>
           {doctors.length === 0 ? (
-            <div className="sc-card p-6 text-sm text-[var(--color-ink-muted)]">
+            <div className="sc-card p-6 text-base text-[var(--color-ink-muted)]">
               No doctors match the active filters. Try widening your search radius or clearing the specialty filter.
             </div>
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2">
               {doctors.map((d) => (
-                <article key={d.id} className="sc-card p-4 flex flex-col justify-between gap-3">
+                <article key={d.id} className="sc-card p-5 flex flex-col justify-between gap-3.5">
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <h3 className="text-sm font-semibold text-[var(--color-ink)] m-0">{d.fullName}</h3>
-                        <p className="text-xs font-medium text-[var(--color-primary)] m-0 mt-0.5">{d.specialization}</p>
+                        <h3 className="text-base font-semibold text-[var(--color-ink)] m-0">{d.fullName}</h3>
+                        <p className="text-sm font-medium text-[var(--color-primary)] m-0 mt-0.5">{d.specialization}</p>
                       </div>
-                      <span className="font-mono-tabular text-xs font-medium text-[var(--color-ink)]">
+                      <span className="font-mono-tabular text-sm font-semibold text-[var(--color-ink)]">
                         ₹{d.consultationFee}
                       </span>
                     </div>
-                    <p className="mt-2 text-xs text-[var(--color-ink-muted)] m-0">
+                    <p className="mt-2.5 text-sm text-[var(--color-ink-muted)] m-0">
                       {d.qualification} · {d.experienceYears} yrs exp
                     </p>
-                    <p className="mt-1 text-xs text-[var(--color-ink-muted)] m-0">
+                    <p className="mt-1 text-sm text-[var(--color-ink-muted)] m-0">
                       {d.hospitalName} ({d.hospitalCity})
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] pt-2.5 text-[11px] text-[var(--color-ink-muted)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] pt-3 text-xs sm:text-sm text-[var(--color-ink-muted)]">
                     <span>{d.availabilityHours}</span>
                     <div className="flex items-center gap-2">
                       {d.teleconsultAvailable && (
-                        <span className="inline-flex items-center gap-1 rounded bg-[var(--color-success-soft)] px-2 py-0.5 text-[var(--color-success)]">
-                          <Video className="h-3 w-3" aria-hidden="true" />
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--color-success-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-success)]">
+                          <Video className="h-3.5 w-3.5" aria-hidden="true" />
                           Video
                         </span>
                       )}

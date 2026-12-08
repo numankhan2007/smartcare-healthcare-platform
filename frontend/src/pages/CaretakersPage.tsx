@@ -159,21 +159,21 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
 
         <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1.5 max-w-[58ch]">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+            <span className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-[var(--color-primary)]">
               Safety Network
             </span>
-            <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-3xl m-0">
+            <h1 className="text-2xl font-semibold text-[var(--color-ink)] sm:text-4xl m-0">
               Caregiver Network &amp; SOS Assistance
             </h1>
-            <p className="text-sm text-[var(--color-ink-muted)] m-0">
+            <p className="text-base leading-relaxed text-[var(--color-ink-muted)] m-0">
               Manage eligible caregivers (15–75 years with consent) and dispatch quick SOS notifications when you need help.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2.5">
+          <div className="flex flex-wrap gap-3">
             <button
               type="button"
               onClick={() => addDialogRef.current?.showModal()}
-              className="sc-btn-secondary inline-flex items-center gap-1.5 text-sm"
+              className="sc-btn-secondary inline-flex items-center gap-2 text-sm sm:text-base"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               <span>Add Caregiver</span>
@@ -181,7 +181,7 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
             <button
               type="button"
               onClick={() => sosDialogRef.current?.showModal()}
-              className="inline-flex min-h-11 items-center gap-2 rounded-[var(--sc-radius-sm)] bg-[var(--color-danger)] px-4 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-95"
+              className="inline-flex min-h-12 items-center gap-2 rounded-[var(--sc-radius-sm)] bg-[var(--color-danger)] px-5 py-2.5 text-sm sm:text-base font-semibold text-white transition-opacity hover:opacity-95"
             >
               <ShieldAlert className="h-4 w-4" aria-hidden="true" />
               <span>Trigger SOS Alert</span>
@@ -202,27 +202,27 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
       )}
 
       <div className="grid gap-6 lg:grid-cols-12">
-        <section className="lg:col-span-6 space-y-3" aria-labelledby="cg-list-heading">
-          <h2 id="cg-list-heading" className="text-lg font-semibold text-[var(--color-ink)]">
+        <section className="lg:col-span-6 space-y-3.5" aria-labelledby="cg-list-heading">
+          <h2 id="cg-list-heading" className="text-xl font-semibold text-[var(--color-ink)]">
             Registered Caregivers ({caregivers.length})
           </h2>
           {caregivers.length === 0 ? (
-            <div className="sc-card p-6 text-sm text-[var(--color-ink-muted)]">
+            <div className="sc-card p-6 text-base text-[var(--color-ink-muted)]">
               No caregivers added yet. Add a trusted family member or guardian aged 15–75.
             </div>
           ) : (
             caregivers.map((cg) => (
-              <article key={cg.id} className="sc-card p-4 flex items-center justify-between gap-3">
+              <article key={cg.id} className="sc-card p-5 flex items-center justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-semibold text-[var(--color-ink)] m-0">{cg.fullName}</h3>
+                    <h3 className="text-base font-semibold text-[var(--color-ink)] m-0">{cg.fullName}</h3>
                     {cg.primaryContact && (
-                      <span className="rounded-full bg-[var(--color-primary-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-primary)]">
+                      <span className="rounded-full bg-[var(--color-primary-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-primary)]">
                         Primary
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-[var(--color-ink-muted)] m-0 mt-1">
+                  <p className="text-sm text-[var(--color-ink-muted)] m-0 mt-1">
                     {cg.relationship} · Age <span className="font-mono-tabular">{cg.age}</span> · {cg.phoneNumber}
                   </p>
                 </div>
