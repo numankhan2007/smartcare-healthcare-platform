@@ -223,7 +223,16 @@ describe('SmartCare Healthcare Platform UI & Journeys', () => {
                   connectionId: 1,
                   patientEmail: 'arun@smartcare.health',
                   patientName: 'Arun Kumar',
+                  patientPhone: '+91-9876543210',
+                  age: 34,
+                  gender: 'Male',
+                  chronicConditions: 'Migraine triggers (monitored)',
                   relationship: 'Family Member',
+                  caretakerName: 'Meera Sundaram',
+                  caretakerEmail: 'meera.caregiver@smartcare.health',
+                  caretakerPhone: '+91-9876502233',
+                  safeguardingNotes: 'Primary family emergency contact approved.',
+                  primaryContact: true,
                   permissions: ['HEALTH_SUMMARY', 'SOS_ALERTS'],
                   bloodGroup: 'O+',
                   allergies: 'Dust allergy',
@@ -244,6 +253,74 @@ describe('SmartCare Healthcare Platform UI & Journeys', () => {
         }
         if (u.includes('/api/v1/patients/me/profile')) {
           return Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify({ age: 34 }) });
+        }
+        if (u.includes('/api/v1/ai/portal/notifications/read-all')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ updated: 1 }),
+          });
+        }
+        if (u.includes('/api/v1/ai/portal/notifications')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify({
+                unreadCount: 1,
+                items: [
+                  {
+                    id: 91,
+                    recipientEmail: 'arun@smartcare.health',
+                    category: 'CONSULTATION',
+                    title: 'Nearby Doctor Update',
+                    message: 'Your pre-visit triage note has been queued.',
+                    linkTo: '/history',
+                    isRead: false,
+                    createdAt: new Date().toISOString(),
+                  },
+                ],
+              }),
+          });
+        }
+        if (u.includes('/api/v1/ai/portal/doctors/nearby')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify([
+                {
+                  doctorEmail: 'dr.kavya@smartcare.health',
+                  fullName: 'Dr. Kavya Nair',
+                  specialty: 'Neurologist',
+                  qualification: 'MD, DM (Neurology)',
+                  affiliatedHospital: 'ClearView Multispecialty Hospital',
+                  city: 'Mumbai',
+                  feeInr: 800,
+                  teleconsultAvailable: true,
+                  imageUrl: '/api/v1/ai/portal/media/doc-sample.png',
+                  distanceKm: 3.2,
+                  specialtyMatch: true,
+                  isPortalDoctor: true,
+                },
+              ]),
+          });
+        }
+        if (u.includes('/api/v1/ai/locations/enrich-provider')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify({
+                overview: 'Verified multispecialty care hospital in Mumbai.',
+                servicesSummary: ['Listed care focus: Cardiology, Emergency'],
+                preparationChecklist: ['Carry photo ID and medical history'],
+                questionsForDesk: ['Confirm doctor OPD availability today'],
+                accessibilityNote: 'Wheelchair entrance confirmed on directory.',
+                openingHoursSummary: 'Open 24/7 for emergency intake.',
+                modelSource: 'google-gemini-provider-guide',
+              }),
+          });
         }
         if (u.includes('/api/v1/users')) {
           return Promise.resolve({
@@ -677,5 +754,80 @@ describe('SmartCare Healthcare Platform UI & Journeys', () => {
       status: 0,
       isNetworkError: true,
     } satisfies Partial<ApiError>);
+  });
+
+  it('supports + Add your own custom entry chip on Symptom Check and opens real-time notifications popover', async () => {
+    window.localStorage.setItem('smartcare_access_token', 'fake-patient-jwt');
+    window.localStorage.setItem(
+      'smartcare_user',
+      JSON.stringify({ id: 1, fullName: 'Arun Patient', email: 'arun@smartcare.health', role: 'PATIENT' })
+    );
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/symptom-check']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    const bellBtn = await screen.findByRole('button', { name: /notifications/i });
+    expect(bellBtn).toBeInTheDocument();
+    expect(await screen.findByText(/nearby doctor update/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /add your own/i }));
+    const customInput = screen.getByLabelText(/add custom head & neurological symptom/i) as HTMLInputElement;
+    fireEvent.change(customInput, { target: { value: 'Sudden flickering zig-zag lines' } });
+    fireEvent.click(screen.getByRole('button', { name: /^add$/i }));
+
+    const mainInput = screen.getByLabelText(/main symptom or concern/i) as HTMLInputElement;
+    expect(mainInput.value).toBe('Sudden flickering zig-zag lines');
+  });
+
+  it('navigates clean mobile/desktop Settings sections and shows Alerts & Voice controls', async () => {
+    window.localStorage.setItem('smartcare_access_token', 'fake-patient-jwt');
+    window.localStorage.setItem(
+      'smartcare_user',
+      JSON.stringify({ id: 1, fullName: 'Arun Patient', email: 'arun@smartcare.health', role: 'PATIENT' })
+    );
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/settings']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: /alerts & voice/i }));
+    expect(await screen.findByRole('heading', { level: 2, name: /real-time browser push & voice cues/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /save preferences/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^privacy & data/i }));
+    expect(await screen.findByRole('button', { name: /request account deletion/i })).toBeInTheDocument();
+  });
+
+  it('displays complete caregiver & consented patient details cleanly without read-status button clutter', async () => {
+    window.localStorage.setItem('smartcare_access_token', 'fake-cg-jwt');
+    window.localStorage.setItem(
+      'smartcare_user',
+      JSON.stringify({ id: 3, fullName: 'Meera Sundaram', email: 'meera.caregiver@smartcare.health', role: 'CAREGIVER' })
+    );
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/caretaker/patients']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    expect(await screen.findByRole('heading', { level: 1, name: /arun kumar/i })).toBeInTheDocument();
+    expect(screen.getByText(/\+91-9876543210/)).toBeInTheDocument();
+    expect(screen.getByText(/\+91-9876502233/)).toBeInTheDocument();
+    expect(screen.getByText(/migraine triggers/i)).toBeInTheDocument();
+    expect(screen.getByText(/health summary: permitted/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /voice muted/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /read status/i })).not.toBeInTheDocument();
   });
 });

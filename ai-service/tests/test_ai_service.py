@@ -361,3 +361,206 @@ def test_global_validation_and_http_exception_shape() -> None:
     body_401 = res_401.json()
     assert body_401["status"] == 401
     assert body_401["message"] and body_401["detail"]
+
+
+def test_osm_image_tags_and_provider_enrich_fallback() -> None:
+    from app.osm_client import _parse_overpass_elements
+
+    elements = [
+        {
+            "type": "way",
+            "id": 990011,
+            "center": {"lat": 19.076, "lon": 72.8777},
+            "tags": {
+                "amenity": "hospital",
+                "name": "Citizens General Hospital",
+                "addr:city": "Mumbai",
+                "opening_hours": "24/7",
+                "website": "https://citizens-hospital.example.org",
+                "wikimedia_commons": "File:Hospital_building.jpg",
+                "wheelchair": "yes",
+                "emergency": "yes",
+            },
+        }
+    ]
+    parsed = _parse_overpass_elements(elements, 19.076, 72.8777)
+    assert len(parsed) == 1
+    assert parsed[0]["website"] == "https://citizens-hospital.example.org"
+    assert parsed[0]["openingHours"] == "24/7"
+    assert parsed[0]["osmTags"]["wikimediaCommons"] == "File:Hospital_building.jpg"
+    assert parsed[0]["osmTags"]["wheelchair"] == "yes"
+
+    res = client.post(
+        "/api/v1/ai/locations/enrich-provider",
+        json={
+            "name": "Citizens General Hospital",
+            "facilityType": "Hospital",
+            "city": "Mumbai",
+            "specialties": ["Cardiology", "Emergency"],
+            "openingHours": "24/7",
+            "emergencyAvailable": True,
+            "osmTags": {"wheelchair": "yes"},
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["overview"] and len(body["preparationChecklist"]) >= 2
+    assert "wheelchair" in body["accessibilityNote"].lower()
+
+
+def test_notifications_and_nearby_doctor_triage_routing(tmp_path, monkeypatch) -> None:
+    from app import portal_store
+
+    test_db = tmp_path / "notif_routing.db"
+    monkeypatch.setattr(portal_store, "DEFAULT_DB_PATH", test_db)
+    portal_store.init_portal_db(test_db, force=True)
+
+    portal_store.upsert_doctor_profile(
+        "dr.rohan@smartcare.health",
+        {
+            "fullName": "Dr. Rohan Mehta",
+            "specialty": "Cardiologist",
+            "qualification": "MD, DM (Cardiology)",
+            "registrationNo": "NMC-MH-9012",
+            "affiliatedHospital": "Breach Candy Care Wing",
+            "city": "Mumbai",
+            "feeInr": 1200,
+            "teleconsultAvailable": True,
+            "imageUrl": "/api/v1/ai/portal/media/sample-doc.png",
+            "latitude": 18.972,
+            "longitude": 72.805,
+        },
+        db_path=test_db,
+    )
+
+    nearby = portal_store.list_doctor_directory(lat=19.076, lng=72.8777, specialty="Cardiologist", db_path=test_db)
+    assert nearby[0]["doctorEmail"] == "dr.rohan@smartcare.health"
+    assert nearby[0]["distanceKm"] is not None and nearby[0]["distanceKm"] < 25.0
+    assert nearby[0]["imageUrl"] == "/api/v1/ai/portal/media/sample-doc.png"
+
+    created = portal_store.create_doctor_consultation(
+        {
+            "patientEmail": "arun@smartcare.health",
+            "patientName": "Arun Kumar",
+            "age": 42,
+            "chiefComplaint": "Palpitations when climbing stairs",
+            "symptomsSummary": "Occasional chest flutter for 2 days",
+            "urgency": "MODERATE",
+            "targetSpecialty": "Cardiologist",
+            "targetHospital": "Breach Candy Care Wing",
+            "patientCity": "Mumbai",
+            "distanceKm": nearby[0]["distanceKm"],
+        },
+        db_path=test_db,
+    )
+    assert created["doctorEmail"] == "dr.rohan@smartcare.health"
+
+    doc_notifs = portal_store.list_notifications("dr.rohan@smartcare.health", db_path=test_db)
+    assert doc_notifs["unreadCount"] == 1
+    assert "Palpitations" in doc_notifs["items"][0]["message"]
+
+    marked = portal_store.mark_notification_read(doc_notifs["items"][0]["id"], "dr.rohan@smartcare.health", db_path=test_db)
+    assert marked is not None and marked["isRead"] is True
+    assert portal_store.list_notifications("dr.rohan@smartcare.health", db_path=test_db)["unreadCount"] == 0
+
+
+def test_portal_media_upload_and_path_traversal_guard(tmp_path, monkeypatch) -> None:
+    from app import main as ai_main, portal_store
+
+    test_db = tmp_path / "media.db"
+    upload_dir = tmp_path / "uploads"
+    monkeypatch.setattr(portal_store, "DEFAULT_DB_PATH", test_db)
+    monkeypatch.setattr(ai_main, "UPLOAD_DIR", upload_dir)
+
+    async def fake_auth(_auth: str | None):
+        return {"id": 3, "email": "dr.kavya@smartcare.health", "fullName": "Dr. Kavya Nair", "role": "DOCTOR"}
+
+    monkeypatch.setattr(ai_main, "_resolve_authenticated_user", fake_auth)
+
+    tiny_png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    up = client.post(
+        "/api/v1/ai/portal/media/upload",
+        headers={"Authorization": "Bearer fake-token"},
+        files={"file": ("clinic.png", tiny_png, "image/png")},
+    )
+    assert up.status_code == 200
+    data = up.json()
+    assert data["url"].startswith("/api/v1/ai/portal/media/")
+
+    fetched = client.get(data["url"])
+    assert fetched.status_code == 200
+    assert fetched.content == tiny_png
+
+    bad_magic = client.post(
+        "/api/v1/ai/portal/media/upload",
+        headers={"Authorization": "Bearer fake-token"},
+        files={"file": ("script.png", b"#!/bin/sh\necho bad", "image/png")},
+    )
+    assert bad_magic.status_code == 400
+
+    trav = client.get("/api/v1/ai/portal/media/..%2Fsecret.png")
+    assert trav.status_code in {400, 404}
+
+
+def test_partial_patient_snapshot_preserves_fields_and_updates_caretaker_permissions(tmp_path, monkeypatch) -> None:
+    from app import portal_store
+
+    test_db = tmp_path / "care_details.db"
+    monkeypatch.setattr(portal_store, "DEFAULT_DB_PATH", test_db)
+    portal_store.init_portal_db(test_db, force=True)
+
+    portal_store.upsert_patient_snapshot(
+        "p2@smartcare.health",
+        "Priya Sharma",
+        blood_group="B+",
+        allergies="Sulfa drugs",
+        emergency_notes="Carry asthma inhaler",
+        patient_phone="+91-9123456789",
+        age=29,
+        gender="Female",
+        chronic_conditions="Mild Asthma",
+        db_path=test_db,
+    )
+
+    # Partial update (e.g., SymptomCheck syncing only latestSpecialist) must NOT wipe prior fields!
+    snap = portal_store.upsert_patient_snapshot(
+        "p2@smartcare.health",
+        "Priya Sharma",
+        latest_specialist="Pulmonologist",
+        db_path=test_db,
+    )
+    assert snap["bloodGroup"] == "B+"
+    assert snap["allergies"] == "Sulfa drugs"
+    assert snap["emergencyNotes"] == "Carry asthma inhaler"
+    assert snap["patientPhone"] == "+91-9123456789"
+    assert snap["chronicConditions"] == "Mild Asthma"
+    assert snap["latestSpecialist"] == "Pulmonologist"
+
+    inv = portal_store.create_caretaker_invitation(
+        "p2@smartcare.health",
+        "Priya Sharma",
+        "cg2@smartcare.health",
+        "Rajesh Sharma",
+        "Sibling",
+        ["HEALTH_SUMMARY", "SOS_ALERTS"],
+        caretaker_phone="+91-9880011223",
+        caregiver_age=34,
+        safeguarding_notes="Lives nearby in same apartment block.",
+        primary_contact=True,
+        db_path=test_db,
+    )
+    assert inv["caretakerPhone"] == "+91-9880011223"
+    portal_store.respond_to_invitation(inv["id"], "cg2@smartcare.health", "CAREGIVER", "ACCEPTED", db_path=test_db)
+
+    connected = portal_store.list_connected_patients_for_caretaker("cg2@smartcare.health", db_path=test_db)
+    assert len(connected) == 1
+    assert connected[0]["patientPhone"] == "+91-9123456789"
+    assert connected[0]["caretakerPhone"] == "+91-9880011223"
+    assert connected[0]["chronicConditions"] == "Mild Asthma"
+
+    # Revoke HEALTH_SUMMARY permission only -> medical summary restricted, SOS still permitted
+    updated_inv = portal_store.update_invitation_permissions(inv["id"], "p2@smartcare.health", "PATIENT", ["SOS_ALERTS"], db_path=test_db)
+    assert updated_inv is not None and updated_inv["permissions"] == ["SOS_ALERTS"]
+    connected_after = portal_store.list_connected_patients_for_caretaker("cg2@smartcare.health", db_path=test_db)
+    assert connected_after[0]["bloodGroup"] == "Restricted by consent"
+    assert connected_after[0]["chronicConditions"] == "Restricted by consent"

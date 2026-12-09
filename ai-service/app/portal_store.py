@@ -244,8 +244,43 @@ def init_portal_db(db_path: Path = DEFAULT_DB_PATH, force: bool = False) -> None
                 urgency TEXT NOT NULL DEFAULT 'NONE',
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS notifications (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                recipient_email TEXT NOT NULL,
+                category TEXT NOT NULL,
+                title TEXT NOT NULL,
+                message TEXT NOT NULL,
+                link_to TEXT DEFAULT '',
+                is_read INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
             """
         )
+
+        def _ensure_column(table: str, col: str, ddl: str) -> None:
+            existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+            if col not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+
+        _ensure_column("custom_providers", "image_url", "TEXT DEFAULT ''")
+        _ensure_column("custom_providers", "website", "TEXT DEFAULT ''")
+        _ensure_column("custom_providers", "opening_hours", "TEXT DEFAULT ''")
+        _ensure_column("doctor_profiles", "image_url", "TEXT DEFAULT ''")
+        _ensure_column("doctor_profiles", "latitude", "REAL")
+        _ensure_column("doctor_profiles", "longitude", "REAL")
+        _ensure_column("doctor_consultations", "target_specialty", "TEXT DEFAULT ''")
+        _ensure_column("doctor_consultations", "target_hospital", "TEXT DEFAULT ''")
+        _ensure_column("doctor_consultations", "patient_city", "TEXT DEFAULT ''")
+        _ensure_column("doctor_consultations", "distance_km", "REAL")
+        _ensure_column("caretaker_invitations", "caretaker_phone", "TEXT DEFAULT ''")
+        _ensure_column("caretaker_invitations", "caregiver_age", "INTEGER")
+        _ensure_column("caretaker_invitations", "safeguarding_notes", "TEXT DEFAULT ''")
+        _ensure_column("caretaker_invitations", "primary_contact", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column("patient_snapshots", "patient_phone", "TEXT DEFAULT ''")
+        _ensure_column("patient_snapshots", "age", "INTEGER")
+        _ensure_column("patient_snapshots", "gender", "TEXT DEFAULT ''")
+        _ensure_column("patient_snapshots", "chronic_conditions", "TEXT DEFAULT ''")
 
         article_count = conn.execute("SELECT COUNT(*) FROM health_articles").fetchone()[0]
         if article_count == 0:
@@ -258,15 +293,15 @@ def init_portal_db(db_path: Path = DEFAULT_DB_PATH, force: bool = False) -> None
 
         # Ensure initial caregiver connection example exists for Meera -> Arun if empty so caretaker experience works cleanly out of the box
         conn.execute(
-            "UPDATE caretaker_invitations SET caretaker_email = 'meera.caregiver@smartcare.health', caretaker_name = 'Meera Sundaram' WHERE caretaker_email = 'meera@smartcare.health'"
+            "UPDATE caretaker_invitations SET caretaker_email = 'meera.caregiver@smartcare.health', caretaker_name = 'Meera Sundaram', caretaker_phone = CASE WHEN COALESCE(caretaker_phone, '') = '' THEN '+91-9876502233' ELSE caretaker_phone END, safeguarding_notes = CASE WHEN COALESCE(safeguarding_notes, '') = '' THEN 'Primary family emergency contact approved.' ELSE safeguarding_notes END, primary_contact = 1 WHERE caretaker_email IN ('meera@smartcare.health', 'meera.caregiver@smartcare.health')"
         )
         inv_count = conn.execute("SELECT COUNT(*) FROM caretaker_invitations").fetchone()[0]
         if inv_count == 0:
             now = _now_iso()
             conn.execute(
                 """INSERT INTO caretaker_invitations
-                (patient_email, patient_name, caretaker_email, caretaker_name, relationship, permissions_json, status, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (patient_email, patient_name, caretaker_email, caretaker_name, relationship, permissions_json, status, caretaker_phone, caregiver_age, safeguarding_notes, primary_contact, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     "arun@smartcare.health",
                     "Arun Kumar",
@@ -275,14 +310,18 @@ def init_portal_db(db_path: Path = DEFAULT_DB_PATH, force: bool = False) -> None
                     "Family Member",
                     json.dumps(["HEALTH_SUMMARY", "SOS_ALERTS"]),
                     "ACCEPTED",
+                    "+91-9876502233",
+                    42,
+                    "Primary family emergency contact approved.",
+                    1,
                     now,
                     now,
                 ),
             )
             conn.execute(
                 """INSERT OR IGNORE INTO patient_snapshots
-                (patient_email, patient_name, blood_group, allergies, emergency_notes, latest_specialist, active_sos_json, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (patient_email, patient_name, blood_group, allergies, emergency_notes, latest_specialist, active_sos_json, patient_phone, age, gender, chronic_conditions, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     "arun@smartcare.health",
                     "Arun Kumar",
@@ -291,8 +330,25 @@ def init_portal_db(db_path: Path = DEFAULT_DB_PATH, force: bool = False) -> None
                     "Primary caregiver emergency contact approved.",
                     "General Physician",
                     "[]",
+                    "+91-9876543210",
+                    34,
+                    "Male",
+                    "Migraine triggers (monitored)",
                     now,
                 ),
+            )
+        else:
+            # Repair seeded patient snapshot only when missing core emergency values (e.g., cleared by earlier partial sync)
+            conn.execute(
+                """UPDATE patient_snapshots
+                SET blood_group = CASE WHEN COALESCE(blood_group, '') = '' THEN 'O+' ELSE blood_group END,
+                    allergies = CASE WHEN COALESCE(allergies, '') = '' THEN 'Dust allergy' ELSE allergies END,
+                    emergency_notes = CASE WHEN COALESCE(emergency_notes, '') = '' THEN 'Primary caregiver emergency contact approved.' ELSE emergency_notes END,
+                    patient_phone = CASE WHEN COALESCE(patient_phone, '') = '' THEN '+91-9876543210' ELSE patient_phone END,
+                    age = COALESCE(age, 34),
+                    gender = CASE WHEN COALESCE(gender, '') = '' THEN 'Male' ELSE gender END,
+                    chronic_conditions = CASE WHEN COALESCE(chronic_conditions, '') = '' THEN 'Migraine triggers (monitored)' ELSE chronic_conditions END
+                WHERE patient_email = 'arun@smartcare.health'"""
             )
 
         audit_count = conn.execute("SELECT COUNT(*) FROM audit_logs").fetchone()[0]
@@ -465,24 +521,34 @@ def upsert_patient_snapshot(
     emergency_notes: str | None = None,
     latest_specialist: str | None = None,
     active_sos: list[dict[str, Any]] | None = None,
+    patient_phone: str | None = None,
+    age: int | None = None,
+    gender: str | None = None,
+    chronic_conditions: str | None = None,
     db_path: Path = DEFAULT_DB_PATH,
-) -> None:
+) -> dict[str, Any]:
     init_portal_db(db_path)
     now = _now_iso()
+    norm = patient_email.strip().lower()
     with _connect(db_path) as conn:
         existing = conn.execute(
             "SELECT * FROM patient_snapshots WHERE patient_email = ?",
-            (patient_email.lower(),),
+            (norm,),
         ).fetchone()
+        keys = set(existing.keys()) if existing else set()
         next_blood = blood_group if blood_group is not None else (existing["blood_group"] if existing else "")
         next_allergies = allergies if allergies is not None else (existing["allergies"] if existing else "")
         next_notes = emergency_notes if emergency_notes is not None else (existing["emergency_notes"] if existing else "")
         next_spec = latest_specialist if latest_specialist is not None else (existing["latest_specialist"] if existing else "")
         sos_json = json.dumps(active_sos) if active_sos is not None else (existing["active_sos_json"] if existing else "[]")
+        next_phone = patient_phone if patient_phone is not None else (existing["patient_phone"] if ("patient_phone" in keys) else "")
+        next_age = age if age is not None else (existing["age"] if ("age" in keys) else None)
+        next_gender = gender if gender is not None else (existing["gender"] if ("gender" in keys) else "")
+        next_chronic = chronic_conditions if chronic_conditions is not None else (existing["chronic_conditions"] if ("chronic_conditions" in keys) else "")
         conn.execute(
             """INSERT INTO patient_snapshots
-            (patient_email, patient_name, blood_group, allergies, emergency_notes, latest_specialist, active_sos_json, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            (patient_email, patient_name, blood_group, allergies, emergency_notes, latest_specialist, active_sos_json, patient_phone, age, gender, chronic_conditions, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(patient_email) DO UPDATE SET
               patient_name = excluded.patient_name,
               blood_group = excluded.blood_group,
@@ -490,18 +556,97 @@ def upsert_patient_snapshot(
               emergency_notes = excluded.emergency_notes,
               latest_specialist = excluded.latest_specialist,
               active_sos_json = excluded.active_sos_json,
+              patient_phone = excluded.patient_phone,
+              age = excluded.age,
+              gender = excluded.gender,
+              chronic_conditions = excluded.chronic_conditions,
               updated_at = excluded.updated_at""",
             (
-                patient_email.lower(),
+                norm,
                 patient_name,
                 next_blood,
                 next_allergies,
                 next_notes,
                 next_spec,
                 sos_json,
+                next_phone,
+                next_age,
+                next_gender,
+                next_chronic,
                 now,
             ),
         )
+        prev_active_ids = {
+            item.get("id")
+            for item in _safe_json_list(existing["active_sos_json"] if existing else "[]")
+            if isinstance(item, dict) and str(item.get("status", "")).upper() == "ACTIVE"
+        }
+        new_actives = [
+            item
+            for item in (active_sos or [])
+            if isinstance(item, dict)
+            and str(item.get("status", "")).upper() == "ACTIVE"
+            and item.get("id") not in prev_active_ids
+        ]
+        if new_actives:
+            links = conn.execute(
+                "SELECT caretaker_email, permissions_json FROM caretaker_invitations WHERE patient_email = ? AND status = 'ACCEPTED'",
+                (norm,),
+            ).fetchall()
+            latest_msg = str(new_actives[0].get("message") or "Emergency assistance requested.").strip()
+            for link in links:
+                perms = [str(p) for p in _safe_json_list(link["permissions_json"])]
+                if "SOS_ALERTS" in perms:
+                    create_notification(
+                        link["caretaker_email"],
+                        "SOS_ALERT",
+                        f"Emergency SOS from {patient_name}",
+                        latest_msg[:180],
+                        "/caretaker/dashboard",
+                        db_path,
+                    )
+    return get_patient_snapshot(norm, patient_name, db_path)
+
+
+def get_patient_snapshot(
+    patient_email: str,
+    patient_name: str = "",
+    db_path: Path = DEFAULT_DB_PATH,
+) -> dict[str, Any]:
+    init_portal_db(db_path)
+    norm = patient_email.strip().lower()
+    with _connect(db_path) as conn:
+        row = conn.execute("SELECT * FROM patient_snapshots WHERE patient_email = ?", (norm,)).fetchone()
+    if not row:
+        return {
+            "patientEmail": norm,
+            "patientName": patient_name or norm,
+            "bloodGroup": "",
+            "allergies": "",
+            "emergencyNotes": "",
+            "latestSpecialist": "",
+            "patientPhone": "",
+            "age": None,
+            "gender": "",
+            "chronicConditions": "",
+            "activeSos": [],
+            "updatedAt": _now_iso(),
+        }
+    keys = set(row.keys())
+    return {
+        "patientEmail": row["patient_email"],
+        "patientName": row["patient_name"],
+        "bloodGroup": row["blood_group"] or "",
+        "allergies": row["allergies"] or "",
+        "emergencyNotes": row["emergency_notes"] or "",
+        "latestSpecialist": row["latest_specialist"] or "",
+        "patientPhone": row["patient_phone"] if "patient_phone" in keys else "",
+        "age": row["age"] if "age" in keys else None,
+        "gender": row["gender"] if "gender" in keys else "",
+        "chronicConditions": row["chronic_conditions"] if "chronic_conditions" in keys else "",
+        "activeSos": _safe_json_list(row["active_sos_json"]),
+        "updatedAt": row["updated_at"],
+    }
 
 
 def create_caretaker_invitation(
@@ -511,6 +656,10 @@ def create_caretaker_invitation(
     caretaker_name: str,
     relationship: str,
     permissions: list[str],
+    caretaker_phone: str = "",
+    caregiver_age: int | None = None,
+    safeguarding_notes: str = "",
+    primary_contact: bool = False,
     db_path: Path = DEFAULT_DB_PATH,
 ) -> dict[str, Any]:
     init_portal_db(db_path)
@@ -527,10 +676,12 @@ def create_caretaker_invitation(
         ).fetchone()
         if dup:
             raise ValueError("An active or pending invitation already exists for this caretaker email.")
+        if primary_contact:
+            conn.execute("UPDATE caretaker_invitations SET primary_contact = 0 WHERE patient_email = ?", (p_email,))
         cur = conn.execute(
             """INSERT INTO caretaker_invitations
-            (patient_email, patient_name, caretaker_email, caretaker_name, relationship, permissions_json, status, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)""",
+            (patient_email, patient_name, caretaker_email, caretaker_name, relationship, permissions_json, status, caretaker_phone, caregiver_age, safeguarding_notes, primary_contact, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?)""",
             (
                 p_email,
                 patient_name,
@@ -538,12 +689,24 @@ def create_caretaker_invitation(
                 caretaker_name.strip(),
                 relationship.strip(),
                 json.dumps(clean_perms),
+                caretaker_phone.strip(),
+                caregiver_age,
+                safeguarding_notes.strip(),
+                1 if primary_contact else 0,
                 now,
                 now,
             ),
         )
         inv_id = cur.lastrowid
     log_audit(p_email, "PATIENT", "CARETAKER_INVITED", c_email, f"Permissions: {', '.join(clean_perms)}", db_path)
+    create_notification(
+        c_email,
+        "CARETAKER_INVITE",
+        "New Caretaker Invitation",
+        f"{patient_name} invited you as their caretaker ({relationship.strip()}).",
+        "/caretaker/invitations",
+        db_path,
+    )
     return {
         "id": inv_id,
         "patientEmail": p_email,
@@ -553,7 +716,31 @@ def create_caretaker_invitation(
         "relationship": relationship.strip(),
         "permissions": clean_perms,
         "status": "PENDING",
+        "caretakerPhone": caretaker_phone.strip(),
+        "caregiverAge": caregiver_age,
+        "safeguardingNotes": safeguarding_notes.strip(),
+        "primaryContact": bool(primary_contact),
         "createdAt": now,
+    }
+
+
+def _serialize_invitation(r: sqlite3.Row) -> dict[str, Any]:
+    keys = set(r.keys())
+    return {
+        "id": r["id"],
+        "patientEmail": r["patient_email"],
+        "patientName": r["patient_name"],
+        "caretakerEmail": r["caretaker_email"],
+        "caretakerName": r["caretaker_name"],
+        "relationship": r["relationship"],
+        "permissions": json.loads(r["permissions_json"]),
+        "status": r["status"],
+        "caretakerPhone": r["caretaker_phone"] if "caretaker_phone" in keys else "",
+        "caregiverAge": r["caregiver_age"] if "caregiver_age" in keys else None,
+        "safeguardingNotes": r["safeguarding_notes"] if "safeguarding_notes" in keys else "",
+        "primaryContact": bool(r["primary_contact"]) if "primary_contact" in keys else False,
+        "createdAt": r["created_at"],
+        "updatedAt": r["updated_at"],
     }
 
 
@@ -573,21 +760,42 @@ def list_invitations_for_user(email: str, role: str, db_path: Path = DEFAULT_DB_
                 "SELECT * FROM caretaker_invitations WHERE patient_email = ? ORDER BY id DESC",
                 (norm,),
             ).fetchall()
-    return [
-        {
-            "id": r["id"],
-            "patientEmail": r["patient_email"],
-            "patientName": r["patient_name"],
-            "caretakerEmail": r["caretaker_email"],
-            "caretakerName": r["caretaker_name"],
-            "relationship": r["relationship"],
-            "permissions": json.loads(r["permissions_json"]),
-            "status": r["status"],
-            "createdAt": r["created_at"],
-            "updatedAt": r["updated_at"],
-        }
-        for r in rows
-    ]
+    return [_serialize_invitation(r) for r in rows]
+
+
+def update_invitation_permissions(
+    invitation_id: int,
+    actor_email: str,
+    actor_role: str,
+    permissions: list[str],
+    db_path: Path = DEFAULT_DB_PATH,
+) -> dict[str, Any] | None:
+    """Allow a patient (or admin) to update shared consent permissions for a caretaker."""
+    init_portal_db(db_path)
+    allowed = {"HEALTH_SUMMARY", "SOS_ALERTS"}
+    clean_perms = [p for p in dict.fromkeys(str(p).upper() for p in permissions) if p in allowed]
+    now = _now_iso()
+    with _connect(db_path) as conn:
+        row = conn.execute("SELECT * FROM caretaker_invitations WHERE id = ?", (invitation_id,)).fetchone()
+        if not row:
+            return None
+        if actor_role != "ADMIN" and row["patient_email"] != actor_email.lower():
+            raise PermissionError("Only the patient can update caretaker access permissions.")
+        conn.execute(
+            "UPDATE caretaker_invitations SET permissions_json = ?, updated_at = ? WHERE id = ?",
+            (json.dumps(clean_perms), now, invitation_id),
+        )
+        updated = conn.execute("SELECT * FROM caretaker_invitations WHERE id = ?", (invitation_id,)).fetchone()
+    log_audit(actor_email, actor_role, "CARETAKER_PERMISSIONS_UPDATED", row["caretaker_email"], f"Permissions: {', '.join(clean_perms) or 'NONE'}", db_path)
+    create_notification(
+        row["caretaker_email"],
+        "CARETAKER_INVITE",
+        "Shared Care Permissions Updated",
+        f"{row['patient_name']} updated your shared access: {', '.join(p.replace('_', ' ').title() for p in clean_perms) or 'View restricted'}.",
+        "/caretaker/dashboard",
+        db_path,
+    )
+    return _serialize_invitation(updated)
 
 
 def respond_to_invitation(
@@ -617,18 +825,25 @@ def respond_to_invitation(
         )
         updated = conn.execute("SELECT * FROM caretaker_invitations WHERE id = ?", (invitation_id,)).fetchone()
     log_audit(actor_email, actor_role, f"INVITATION_{norm_status}", row["patient_email"], f"Invitation #{invitation_id} -> {norm_status}", db_path)
-    return {
-        "id": updated["id"],
-        "patientEmail": updated["patient_email"],
-        "patientName": updated["patient_name"],
-        "caretakerEmail": updated["caretaker_email"],
-        "caretakerName": updated["caretaker_name"],
-        "relationship": updated["relationship"],
-        "permissions": json.loads(updated["permissions_json"]),
-        "status": updated["status"],
-        "createdAt": updated["created_at"],
-        "updatedAt": updated["updated_at"],
-    }
+    if norm_status in {"ACCEPTED", "DECLINED"}:
+        create_notification(
+            row["patient_email"],
+            "CARETAKER_INVITE",
+            f"Invitation {norm_status.title()}",
+            f"{row['caretaker_name']} {norm_status.lower()} your caretaker invitation.",
+            "/caretakers",
+            db_path,
+        )
+    elif norm_status == "REVOKED":
+        create_notification(
+            row["caretaker_email"],
+            "CARETAKER_INVITE",
+            "Caretaker Access Revoked",
+            f"{row['patient_name']} revoked shared caretaker access.",
+            "/caretaker/dashboard",
+            db_path,
+        )
+    return _serialize_invitation(updated)
 
 
 def list_connected_patients_for_caretaker(
@@ -659,6 +874,8 @@ def list_connected_patients_for_caretaker(
         results = []
         for link in links:
             snap = snap_by_email.get(link["patient_email"])
+            skeys = set(snap.keys()) if snap else set()
+            lkeys = set(link.keys())
             perms = [str(p) for p in _safe_json_list(link["permissions_json"])]
             allow_health = is_admin or "HEALTH_SUMMARY" in perms
             allow_sos = is_admin or "SOS_ALERTS" in perms
@@ -668,7 +885,16 @@ def list_connected_patients_for_caretaker(
                     "connectionId": link["id"],
                     "patientEmail": link["patient_email"],
                     "patientName": snap["patient_name"] if snap else link["patient_name"],
+                    "patientPhone": (snap["patient_phone"] if ("patient_phone" in skeys) else "") or "Not shared",
+                    "age": snap["age"] if ("age" in skeys and allow_health) else None,
+                    "gender": ((snap["gender"] if "gender" in skeys else "") or "Not specified") if allow_health else "Restricted by consent",
+                    "chronicConditions": ((snap["chronic_conditions"] if "chronic_conditions" in skeys else "") or "None recorded") if allow_health else "Restricted by consent",
                     "relationship": link["relationship"],
+                    "caretakerName": link["caretaker_name"],
+                    "caretakerEmail": link["caretaker_email"],
+                    "caretakerPhone": link["caretaker_phone"] if "caretaker_phone" in lkeys else "",
+                    "safeguardingNotes": link["safeguarding_notes"] if "safeguarding_notes" in lkeys else "",
+                    "primaryContact": bool(link["primary_contact"]) if "primary_contact" in lkeys else False,
                     "permissions": perms,
                     "bloodGroup": ((snap["blood_group"] if snap else "") or "Not shared") if allow_health else "Restricted by consent",
                     "allergies": ((snap["allergies"] if snap else "") or "None shared") if allow_health else "Restricted by consent",
@@ -756,6 +982,9 @@ def list_custom_providers(
             "latitude": float(r["latitude"]),
             "longitude": float(r["longitude"]),
             "phone": r["phone"],
+            "website": r["website"] if "website" in r.keys() else "",
+            "openingHours": r["opening_hours"] if "opening_hours" in r.keys() else "",
+            "imageUrl": r["image_url"] if "image_url" in r.keys() else "",
             "specialties": _safe_json_list(r["specialties_json"]),
             "emergencyAvailable": bool(r["emergency_available"]),
             "rating": float(r["rating"]),
@@ -775,11 +1004,14 @@ def create_custom_provider(
     init_portal_db(db_path)
     now = _now_iso()
     specs = payload.get("specialties") or ["General Physician"]
+    image_url = str(payload.get("imageUrl") or "").strip()
+    website = str(payload.get("website") or "").strip()
+    opening_hours = str(payload.get("openingHours") or "").strip()
     with _connect(db_path) as conn:
         cur = conn.execute(
             """INSERT INTO custom_providers
-            (name, facility_type, address, city, latitude, longitude, phone, specialties_json, emergency_available, rating, verified, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (name, facility_type, address, city, latitude, longitude, phone, specialties_json, emergency_available, rating, verified, image_url, website, opening_hours, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 payload["name"],
                 payload.get("facilityType", "Hospital"),
@@ -792,6 +1024,9 @@ def create_custom_provider(
                 1 if payload.get("emergencyAvailable") else 0,
                 float(payload.get("rating", 4.6)),
                 1,
+                image_url,
+                website,
+                opening_hours,
                 now,
             ),
         )
@@ -807,6 +1042,9 @@ def create_custom_provider(
         "latitude": float(payload["latitude"]),
         "longitude": float(payload["longitude"]),
         "phone": payload["phone"],
+        "website": website,
+        "openingHours": opening_hours,
+        "imageUrl": image_url,
         "specialties": specs,
         "emergencyAvailable": bool(payload.get("emergencyAvailable")),
         "rating": float(payload.get("rating", 4.6)),
@@ -936,6 +1174,14 @@ def resolve_support_request(
     if not row:
         return None
     log_audit(actor_email, "ADMIN", "SUPPORT_UPDATED", ref, f"Ticket status -> {clean_status}", db_path)
+    create_notification(
+        row["email"],
+        "SUPPORT",
+        f"Support Request {clean_status.replace('_', ' ').title()}",
+        f"Reference {ref} was updated to {clean_status.replace('_', ' ')}.",
+        "/help",
+        db_path,
+    )
     return {
         "id": row["id"],
         "referenceCode": row["reference_code"],
@@ -1009,6 +1255,7 @@ def get_doctor_profile(doctor_email: str, full_name: str = "", db_path: Path = D
     with _connect(db_path) as conn:
         row = conn.execute("SELECT * FROM doctor_profiles WHERE doctor_email = ?", (norm,)).fetchone()
     if row:
+        keys = set(row.keys())
         return {
             "doctorEmail": row["doctor_email"],
             "fullName": row["full_name"],
@@ -1020,6 +1267,9 @@ def get_doctor_profile(doctor_email: str, full_name: str = "", db_path: Path = D
             "feeInr": int(row["fee_inr"]),
             "teleconsultAvailable": bool(row["teleconsult_available"]),
             "bio": row["bio"],
+            "imageUrl": row["image_url"] if "image_url" in keys else "",
+            "latitude": float(row["latitude"]) if ("latitude" in keys and row["latitude"] is not None) else None,
+            "longitude": float(row["longitude"]) if ("longitude" in keys and row["longitude"] is not None) else None,
             "updatedAt": row["updated_at"],
         }
     return {
@@ -1033,6 +1283,9 @@ def get_doctor_profile(doctor_email: str, full_name: str = "", db_path: Path = D
         "feeInr": 600,
         "teleconsultAvailable": True,
         "bio": "",
+        "imageUrl": "",
+        "latitude": None,
+        "longitude": None,
         "updatedAt": _now_iso(),
     }
 
@@ -1046,11 +1299,16 @@ def upsert_doctor_profile(
     init_portal_db(db_path)
     norm = doctor_email.strip().lower()
     now = _now_iso()
+    image_url = str(payload.get("imageUrl") or "").strip()
+    lat_val = payload.get("latitude")
+    lng_val = payload.get("longitude")
+    lat = float(lat_val) if lat_val is not None and str(lat_val).strip() != "" else None
+    lng = float(lng_val) if lng_val is not None and str(lng_val).strip() != "" else None
     with _connect(db_path) as conn:
         conn.execute(
             """INSERT INTO doctor_profiles
-            (doctor_email, full_name, specialty, qualification, registration_no, affiliated_hospital, city, fee_inr, teleconsult_available, bio, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (doctor_email, full_name, specialty, qualification, registration_no, affiliated_hospital, city, fee_inr, teleconsult_available, bio, image_url, latitude, longitude, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(doctor_email) DO UPDATE SET
               full_name = excluded.full_name,
               specialty = excluded.specialty,
@@ -1061,6 +1319,9 @@ def upsert_doctor_profile(
               fee_inr = excluded.fee_inr,
               teleconsult_available = excluded.teleconsult_available,
               bio = excluded.bio,
+              image_url = excluded.image_url,
+              latitude = excluded.latitude,
+              longitude = excluded.longitude,
               updated_at = excluded.updated_at""",
             (
                 norm,
@@ -1073,11 +1334,55 @@ def upsert_doctor_profile(
                 int(payload.get("feeInr", 600)),
                 1 if payload.get("teleconsultAvailable", True) else 0,
                 payload.get("bio", "").strip(),
+                image_url,
+                lat,
+                lng,
                 now,
             ),
         )
     log_audit(norm, "DOCTOR", "DOCTOR_PROFILE_UPDATED", norm, f"Specialty: {payload.get('specialty', '')}", db_path)
     return get_doctor_profile(norm, db_path=db_path)
+
+
+def list_doctor_directory(
+    lat: float | None = None,
+    lng: float | None = None,
+    specialty: str = "",
+    db_path: Path = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    """List verified portal physicians ordered by proximity and specialty relevance."""
+    init_portal_db(db_path)
+    spec_q = specialty.strip().lower()
+    with _connect(db_path) as conn:
+        rows = conn.execute("SELECT * FROM doctor_profiles ORDER BY updated_at DESC").fetchall()
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        keys = set(row.keys())
+        d_lat = float(row["latitude"]) if ("latitude" in keys and row["latitude"] is not None) else None
+        d_lng = float(row["longitude"]) if ("longitude" in keys and row["longitude"] is not None) else None
+        dist = _haversine_km(lat, lng, d_lat, d_lng) if (lat is not None and lng is not None and d_lat is not None and d_lng is not None) else None
+        spec_val = str(row["specialty"] or "").lower()
+        spec_match = (not spec_q) or (spec_q in spec_val) or (spec_val in spec_q)
+        items.append(
+            {
+                "doctorEmail": row["doctor_email"],
+                "fullName": row["full_name"],
+                "specialty": row["specialty"],
+                "qualification": row["qualification"],
+                "affiliatedHospital": row["affiliated_hospital"],
+                "city": row["city"],
+                "feeInr": int(row["fee_inr"]),
+                "teleconsultAvailable": bool(row["teleconsult_available"]),
+                "imageUrl": row["image_url"] if "image_url" in keys else "",
+                "latitude": d_lat,
+                "longitude": d_lng,
+                "distanceKm": dist,
+                "specialtyMatch": spec_match,
+                "source": "PORTAL_DOCTOR",
+            }
+        )
+    items.sort(key=lambda d: (0 if d["specialtyMatch"] else 1, d["distanceKm"] if d["distanceKm"] is not None else 99999.0))
+    return items
 
 
 def list_doctor_slots(doctor_email: str, is_admin: bool = False, db_path: Path = DEFAULT_DB_PATH) -> list[dict[str, Any]]:
@@ -1178,6 +1483,7 @@ def delete_doctor_slot(slot_id: int, doctor_email: str, is_admin: bool, db_path:
 
 
 def _serialize_consultation(r: sqlite3.Row) -> dict[str, Any]:
+    keys = set(r.keys())
     return {
         "id": r["id"],
         "doctorEmail": r["doctor_email"],
@@ -1191,36 +1497,63 @@ def _serialize_consultation(r: sqlite3.Row) -> dict[str, Any]:
         "status": r["status"],
         "doctorNotes": r["doctor_notes"],
         "aiBrief": r["ai_brief"],
+        "targetSpecialty": r["target_specialty"] if "target_specialty" in keys else "",
+        "targetHospital": r["target_hospital"] if "target_hospital" in keys else "",
+        "patientCity": r["patient_city"] if "patient_city" in keys else "",
+        "distanceKm": float(r["distance_km"]) if ("distance_km" in keys and r["distance_km"] is not None) else None,
         "createdAt": r["created_at"],
         "updatedAt": r["updated_at"],
     }
 
 
 def list_doctor_consultations(doctor_email: str, is_admin: bool = False, db_path: Path = DEFAULT_DB_PATH) -> list[dict[str, Any]]:
-    """Return clinical triage consultations assigned to the doctor (or all for admin reporting)."""
+    """Return clinical triage consultations assigned to the doctor or matching nearby open triage."""
     init_portal_db(db_path)
+    norm = doctor_email.strip().lower()
     with _connect(db_path) as conn:
         if is_admin:
             rows = conn.execute("SELECT * FROM doctor_consultations ORDER BY id DESC").fetchall()
         else:
-            rows = conn.execute(
-                "SELECT * FROM doctor_consultations WHERE doctor_email = ? ORDER BY id DESC",
-                (doctor_email.strip().lower(),),
-            ).fetchall()
+            prof = conn.execute("SELECT specialty FROM doctor_profiles WHERE doctor_email = ?", (norm,)).fetchone()
+            doc_spec = str(prof["specialty"] or "").strip().lower() if prof else ""
+            if doc_spec:
+                rows = conn.execute(
+                    """SELECT * FROM doctor_consultations
+                    WHERE doctor_email = ?
+                       OR (doctor_email = 'triage-queue@smartcare.health' AND (target_specialty = '' OR LOWER(target_specialty) LIKE ? OR ? LIKE '%' || LOWER(target_specialty) || '%'))
+                    ORDER BY id DESC""",
+                    (norm, f"%{doc_spec}%", doc_spec),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM doctor_consultations WHERE doctor_email = ? ORDER BY id DESC",
+                    (norm,),
+                ).fetchall()
     return [_serialize_consultation(r) for r in rows]
 
 
 def create_doctor_consultation(payload: dict[str, Any], db_path: Path = DEFAULT_DB_PATH) -> dict[str, Any]:
-    """Create a consultation triage entry from a patient or doctor follow-up workflow."""
+    """Create a consultation triage entry routed to a nearby matching physician."""
     init_portal_db(db_path)
     now = _now_iso()
+    target_email = str(payload.get("doctorEmail") or "").strip().lower()
+    target_spec = str(payload.get("targetSpecialty") or "").strip()
+    target_hospital = str(payload.get("targetHospital") or "").strip()
+    patient_city = str(payload.get("patientCity") or "").strip()
+    dist_val = payload.get("distanceKm")
+    distance_km = float(dist_val) if dist_val is not None else None
+
+    if not target_email:
+        matches = list_doctor_directory(specialty=target_spec, db_path=db_path)
+        target_email = matches[0]["doctorEmail"] if matches else "dr.kavya@smartcare.health"
+
     with _connect(db_path) as conn:
         cur = conn.execute(
             """INSERT INTO doctor_consultations
-            (doctor_email, patient_email, patient_name, age, chief_complaint, symptoms_summary, lab_flags_summary, urgency, status, doctor_notes, ai_brief, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', ?, ?)""",
+            (doctor_email, patient_email, patient_name, age, chief_complaint, symptoms_summary, lab_flags_summary, urgency, status, doctor_notes, ai_brief, target_specialty, target_hospital, patient_city, distance_km, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', ?, ?, ?, ?, ?, ?)""",
             (
-                payload.get("doctorEmail", "dr.kavya@smartcare.health").strip().lower(),
+                target_email,
                 payload["patientEmail"].strip().lower(),
                 payload["patientName"].strip(),
                 payload.get("age"),
@@ -1229,11 +1562,33 @@ def create_doctor_consultation(payload: dict[str, Any], db_path: Path = DEFAULT_
                 payload.get("labFlagsSummary", "").strip(),
                 payload.get("urgency", "MODERATE").upper(),
                 "AWAITING_REVIEW",
+                target_spec,
+                target_hospital,
+                patient_city,
+                distance_km,
                 now,
                 now,
             ),
         )
         row = conn.execute("SELECT * FROM doctor_consultations WHERE id = ?", (cur.lastrowid,)).fetchone()
+    dist_note = f" (~{distance_km:.1f} km away)" if distance_km is not None else ""
+    if target_email and target_email != "triage-queue@smartcare.health":
+        create_notification(
+            target_email,
+            "CONSULTATION",
+            "New Nearby Patient Triage Brief",
+            f"{payload['patientName'].strip()}{dist_note}: {payload['chiefComplaint'].strip()[:110]}",
+            "/doctor/consultations",
+            db_path,
+        )
+    create_notification(
+        payload["patientEmail"].strip().lower(),
+        "CONSULTATION",
+        "Symptom Brief Dispatched",
+        f"Shared with {target_hospital or target_email} ({target_spec or 'Attending Physician'}).",
+        "/history",
+        db_path,
+    )
     return _serialize_consultation(row)
 
 
@@ -1249,24 +1604,146 @@ def update_doctor_consultation(
     """Update consultation workflow state, clinician notes, or stored AI prep brief."""
     init_portal_db(db_path)
     now = _now_iso()
+    norm_actor = actor_email.strip().lower()
     with _connect(db_path) as conn:
         row = conn.execute("SELECT * FROM doctor_consultations WHERE id = ?", (consult_id,)).fetchone()
         if not row:
             return None
-        if not is_admin and row["doctor_email"] != actor_email.strip().lower():
+        if not is_admin and row["doctor_email"] not in {norm_actor, "triage-queue@smartcare.health"}:
             raise PermissionError("Only the assigned doctor can update this consultation.")
         next_status = status.strip().upper() if status else row["status"]
         if next_status not in {"AWAITING_REVIEW", "SCHEDULED", "FOLLOW_UP", "COMPLETED"}:
             next_status = row["status"]
         next_notes = doctor_notes.strip() if doctor_notes is not None else row["doctor_notes"]
         next_brief = ai_brief.strip() if ai_brief is not None else row["ai_brief"]
+        next_owner = norm_actor if (row["doctor_email"] == "triage-queue@smartcare.health" and not is_admin) else row["doctor_email"]
         conn.execute(
-            "UPDATE doctor_consultations SET status = ?, doctor_notes = ?, ai_brief = ?, updated_at = ? WHERE id = ?",
-            (next_status, next_notes, next_brief, now, consult_id),
+            "UPDATE doctor_consultations SET doctor_email = ?, status = ?, doctor_notes = ?, ai_brief = ?, updated_at = ? WHERE id = ?",
+            (next_owner, next_status, next_notes, next_brief, now, consult_id),
         )
         updated = conn.execute("SELECT * FROM doctor_consultations WHERE id = ?", (consult_id,)).fetchone()
     log_audit(actor_email, "DOCTOR" if not is_admin else "ADMIN", "CONSULTATION_UPDATED", f"Consultation #{consult_id}", f"Status: {next_status}", db_path)
+    create_notification(
+        row["patient_email"],
+        "CONSULTATION",
+        f"Doctor Update: {next_status.replace('_', ' ').title()}",
+        next_notes[:130] if next_notes else f"Your triage brief for '{row['chief_complaint'][:70]}' was updated by the physician.",
+        "/dashboard",
+        db_path,
+    )
     return _serialize_consultation(updated)
+
+
+def create_notification(
+    recipient_email: str,
+    category: str,
+    title: str,
+    message: str,
+    link_to: str = "",
+    db_path: Path = DEFAULT_DB_PATH,
+) -> dict[str, Any]:
+    """Persist an in-app notification for a specific authenticated account email."""
+    init_portal_db(db_path)
+    now = _now_iso()
+    norm = recipient_email.strip().lower()
+    with _connect(db_path) as conn:
+        cur = conn.execute(
+            """INSERT INTO notifications
+            (recipient_email, category, title, message, link_to, is_read, created_at)
+            VALUES (?, ?, ?, ?, ?, 0, ?)""",
+            (norm, category.strip().upper() or "SYSTEM", title.strip()[:160], message.strip()[:500], link_to.strip()[:200], now),
+        )
+        nid = cur.lastrowid
+    return {
+        "id": nid,
+        "recipientEmail": norm,
+        "category": category.strip().upper() or "SYSTEM",
+        "title": title.strip()[:160],
+        "message": message.strip()[:500],
+        "linkTo": link_to.strip()[:200],
+        "isRead": False,
+        "createdAt": now,
+    }
+
+
+def list_notifications(
+    recipient_email: str,
+    unread_only: bool = False,
+    limit: int = 40,
+    db_path: Path = DEFAULT_DB_PATH,
+) -> dict[str, Any]:
+    """Fetch user notifications and total unread count."""
+    init_portal_db(db_path)
+    norm = recipient_email.strip().lower()
+    with _connect(db_path) as conn:
+        unread_cnt = conn.execute(
+            "SELECT COUNT(*) FROM notifications WHERE recipient_email = ? AND is_read = 0",
+            (norm,),
+        ).fetchone()[0]
+        if unread_only:
+            rows = conn.execute(
+                "SELECT * FROM notifications WHERE recipient_email = ? AND is_read = 0 ORDER BY id DESC LIMIT ?",
+                (norm, max(1, min(100, limit))),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM notifications WHERE recipient_email = ? ORDER BY id DESC LIMIT ?",
+                (norm, max(1, min(100, limit))),
+            ).fetchall()
+    return {
+        "unreadCount": int(unread_cnt),
+        "items": [
+            {
+                "id": r["id"],
+                "recipientEmail": r["recipient_email"],
+                "category": r["category"],
+                "title": r["title"],
+                "message": r["message"],
+                "linkTo": r["link_to"],
+                "isRead": bool(r["is_read"]),
+                "createdAt": r["created_at"],
+            }
+            for r in rows
+        ],
+    }
+
+
+def mark_notification_read(
+    notif_id: int,
+    recipient_email: str,
+    db_path: Path = DEFAULT_DB_PATH,
+) -> dict[str, Any] | None:
+    """Mark a single notification as read if owned by the recipient."""
+    init_portal_db(db_path)
+    norm = recipient_email.strip().lower()
+    with _connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM notifications WHERE id = ? AND recipient_email = ?",
+            (notif_id, norm),
+        ).fetchone()
+        if not row:
+            return None
+        conn.execute("UPDATE notifications SET is_read = 1 WHERE id = ? AND recipient_email = ?", (notif_id, norm))
+        updated = conn.execute("SELECT * FROM notifications WHERE id = ?", (notif_id,)).fetchone()
+    return {
+        "id": updated["id"],
+        "recipientEmail": updated["recipient_email"],
+        "category": updated["category"],
+        "title": updated["title"],
+        "message": updated["message"],
+        "linkTo": updated["link_to"],
+        "isRead": bool(updated["is_read"]),
+        "createdAt": updated["created_at"],
+    }
+
+
+def mark_all_notifications_read(recipient_email: str, db_path: Path = DEFAULT_DB_PATH) -> int:
+    """Mark all notifications for the given account as read."""
+    init_portal_db(db_path)
+    norm = recipient_email.strip().lower()
+    with _connect(db_path) as conn:
+        cur = conn.execute("UPDATE notifications SET is_read = 1 WHERE recipient_email = ? AND is_read = 0", (norm,))
+        return int(cur.rowcount)
 
 
 def record_ai_telemetry(module: str, category: str, urgency: str = "NONE", db_path: Path = DEFAULT_DB_PATH) -> None:

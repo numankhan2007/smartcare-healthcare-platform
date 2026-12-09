@@ -42,9 +42,12 @@ export interface HospitalItem {
   rating: number;
   emergencyAvailable: boolean;
   phone: string;
+  website?: string;
+  imageUrl?: string;
   openingHours?: string;
   specialties: string[];
   distanceKm: number | null;
+  osmTags?: Record<string, string>;
   source?: 'CURATED' | 'OSM' | 'VERIFIED';
 }
 
@@ -57,6 +60,10 @@ export interface PortalInvitation {
   relationship: string;
   permissions: string[];
   status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'REVOKED';
+  caretakerPhone?: string;
+  caregiverAge?: number | null;
+  safeguardingNotes?: string;
+  primaryContact?: boolean;
   createdAt: string;
   updatedAt?: string;
 }
@@ -65,13 +72,45 @@ export interface ConnectedPatientSummary {
   connectionId: number;
   patientEmail: string;
   patientName: string;
+  patientPhone?: string;
+  age?: number | null;
+  gender?: string;
+  chronicConditions?: string;
   relationship: string;
+  caretakerName?: string;
+  caretakerEmail?: string;
+  caretakerPhone?: string;
+  safeguardingNotes?: string;
+  primaryContact?: boolean;
   permissions: string[];
   bloodGroup: string;
   allergies: string;
   emergencyNotes: string;
   latestSpecialist: string;
-  activeSos: { message?: string; locationLabel?: string; triggeredAt?: string }[];
+  activeSos: {
+    id?: number;
+    status?: string;
+    message?: string;
+    locationLabel?: string;
+    latitude?: number | null;
+    longitude?: number | null;
+    triggeredAt?: string;
+  }[];
+  updatedAt: string;
+}
+
+export interface PatientSharedSnapshot {
+  patientEmail: string;
+  patientName: string;
+  bloodGroup: string;
+  allergies: string;
+  emergencyNotes: string;
+  latestSpecialist: string;
+  patientPhone: string;
+  age: number | null;
+  gender: string;
+  chronicConditions: string;
+  activeSos: unknown[];
   updatedAt: string;
 }
 
@@ -123,9 +162,14 @@ export interface AiHealthStatus {
 
 export interface GeocodedPlace {
   label: string;
+  city?: string;
+  postcode?: string;
+  state?: string;
   lat: number;
   lng: number;
   source: string;
+  precision?: 'GPS_EXACT' | 'OSM_GEOCODE' | 'IP_APPROXIMATE' | 'UNVERIFIED';
+  accuracyKm?: number;
   needsManualLocation?: boolean;
 }
 
@@ -140,7 +184,55 @@ export interface DoctorPracticeProfile {
   feeInr: number;
   teleconsultAvailable: boolean;
   bio: string;
+  imageUrl?: string;
+  latitude?: number | null;
+  longitude?: number | null;
   updatedAt: string;
+}
+
+export interface NearbyDoctorItem {
+  doctorEmail: string;
+  fullName: string;
+  specialty: string;
+  qualification: string;
+  affiliatedHospital: string;
+  city: string;
+  feeInr: number;
+  teleconsultAvailable: boolean;
+  imageUrl?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  distanceKm: number | null;
+  specialtyMatch: boolean;
+  isPortalDoctor: boolean;
+  hospitalId?: number;
+  source?: string;
+}
+
+export interface ProviderEnrichmentResponse {
+  overview: string;
+  servicesSummary: string[];
+  preparationChecklist: string[];
+  questionsForDesk: string[];
+  accessibilityNote: string;
+  openingHoursSummary: string;
+  modelSource: string;
+}
+
+export interface NotificationItem {
+  id: number;
+  recipientEmail: string;
+  category: string;
+  title: string;
+  message: string;
+  linkTo: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface NotificationFeedResponse {
+  unreadCount: number;
+  items: NotificationItem[];
 }
 
 export interface DoctorScheduleSlot {
@@ -167,6 +259,10 @@ export interface DoctorConsultationItem {
   status: 'AWAITING_REVIEW' | 'SCHEDULED' | 'FOLLOW_UP' | 'COMPLETED';
   doctorNotes: string;
   aiBrief: string;
+  targetSpecialty?: string;
+  targetHospital?: string;
+  patientCity?: string;
+  distanceKm?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -787,6 +883,9 @@ export const smartcareApi = {
       latitude: number;
       longitude: number;
       phone: string;
+      website?: string;
+      openingHours?: string;
+      imageUrl?: string;
       specialties: string[];
       emergencyAvailable: boolean;
       rating?: number;
@@ -802,7 +901,16 @@ export const smartcareApi = {
     request<PortalInvitation[]>('/api/v1/ai/portal/invitations', {}, token),
 
   createPortalInvitation: (
-    payload: { caretakerEmail: string; caretakerName: string; relationship: string; permissions: string[] },
+    payload: {
+      caretakerEmail: string;
+      caretakerName: string;
+      relationship: string;
+      permissions: string[];
+      caretakerPhone?: string;
+      caregiverAge?: number | null;
+      safeguardingNotes?: string;
+      primaryContact?: boolean;
+    },
     token: string
   ) =>
     request<PortalInvitation>('/api/v1/ai/portal/invitations', { method: 'POST', body: JSON.stringify(payload) }, token),
@@ -810,11 +918,31 @@ export const smartcareApi = {
   respondPortalInvitation: (id: number, status: 'ACCEPTED' | 'DECLINED' | 'REVOKED', token: string) =>
     request<PortalInvitation>(`/api/v1/ai/portal/invitations/${id}`, { method: 'PUT', body: JSON.stringify({ status }) }, token),
 
+  updateInvitationPermissions: (id: number, permissions: string[], token: string) =>
+    request<PortalInvitation>(
+      `/api/v1/ai/portal/invitations/${id}/permissions`,
+      { method: 'PUT', body: JSON.stringify({ permissions }) },
+      token
+    ),
+
   listCaretakerPatients: (token: string) =>
     request<ConnectedPatientSummary[]>('/api/v1/ai/portal/caretaker/patients', {}, token),
 
+  getPatientSnapshot: (token: string) =>
+    request<PatientSharedSnapshot>('/api/v1/ai/portal/patient-snapshot', {}, token),
+
   syncPatientSnapshot: (
-    payload: { bloodGroup?: string; allergies?: string; emergencyNotes?: string; latestSpecialist?: string; activeSos?: unknown[] },
+    payload: {
+      bloodGroup?: string;
+      allergies?: string;
+      emergencyNotes?: string;
+      latestSpecialist?: string;
+      patientPhone?: string;
+      age?: number | null;
+      gender?: string;
+      chronicConditions?: string;
+      activeSos?: unknown[];
+    },
     token: string
   ) =>
     request<{ synced: boolean }>('/api/v1/ai/portal/patient-snapshot', { method: 'POST', body: JSON.stringify(payload) }, token),
@@ -864,6 +992,9 @@ export const smartcareApi = {
       feeInr: number;
       teleconsultAvailable: boolean;
       bio: string;
+      imageUrl?: string;
+      latitude?: number | null;
+      longitude?: number | null;
     },
     token: string
   ) =>
@@ -936,6 +1067,10 @@ export const smartcareApi = {
       symptomsSummary: string;
       labFlagsSummary?: string;
       urgency?: string;
+      targetSpecialty?: string;
+      targetHospital?: string;
+      patientCity?: string;
+      distanceKm?: number | null;
     },
     token: string
   ) =>
@@ -944,6 +1079,57 @@ export const smartcareApi = {
       { method: 'POST', body: JSON.stringify(payload) },
       token
     ),
+
+  uploadPortalMedia: (file: File, token: string) => {
+    const form = new FormData();
+    form.append('file', file);
+    return request<{ url: string; filename: string; sizeBytes: number }>(
+      '/api/v1/ai/portal/media/upload',
+      { method: 'POST', body: form, timeoutMs: 30_000 },
+      token
+    );
+  },
+
+  enrichProviderWithAi: (payload: {
+    name: string;
+    facilityType?: string;
+    address?: string;
+    city?: string;
+    specialties?: string[];
+    openingHours?: string;
+    website?: string;
+    emergencyAvailable?: boolean;
+    osmTags?: Record<string, string>;
+  }) =>
+    request<ProviderEnrichmentResponse>('/api/v1/ai/locations/enrich-provider', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      timeoutMs: 30_000,
+    }),
+
+  listNearbyDoctors: (params: { lat?: number; lng?: number; specialty?: string; city?: string; radiusKm?: number }) => {
+    const search = new URLSearchParams();
+    if (params.lat !== undefined) search.set('lat', String(params.lat));
+    if (params.lng !== undefined) search.set('lng', String(params.lng));
+    if (params.specialty) search.set('specialty', params.specialty);
+    if (params.city) search.set('city', params.city);
+    if (params.radiusKm) search.set('radiusKm', String(params.radiusKm));
+    const q = search.toString();
+    return request<NearbyDoctorItem[]>(`/api/v1/ai/portal/doctors/nearby${q ? `?${q}` : ''}`);
+  },
+
+  listNotifications: (token: string, unreadOnly = false) =>
+    request<NotificationFeedResponse>(
+      `/api/v1/ai/portal/notifications${unreadOnly ? '?unreadOnly=true' : ''}`,
+      {},
+      token
+    ),
+
+  markNotificationRead: (notifId: number, token: string) =>
+    request<NotificationItem>(`/api/v1/ai/portal/notifications/${notifId}/read`, { method: 'POST' }, token),
+
+  markAllNotificationsRead: (token: string) =>
+    request<{ updated: number }>('/api/v1/ai/portal/notifications/read-all', { method: 'POST' }, token),
 
   clarifySymptomsAi: (payload: { symptoms: string; age?: number }) =>
     request<{ questions: string[]; model_source: string }>('/api/v1/ai/symptoms/clarify', {

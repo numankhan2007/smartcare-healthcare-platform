@@ -31,8 +31,9 @@ venv/
 .env.*
 !.env.example
 
-# Logs & local DB files
+# Logs & local DB files & runtime uploads
 *.log
 *.db
 *.mv.db
 *.trace.db
+ai-service/data/

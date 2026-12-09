@@ -13,11 +13,12 @@ import {
   Star,
   Video,
 } from 'lucide-react';
-import { DoctorItem, HospitalItem, smartcareApi } from '../../lib/api';
+import { DoctorItem, GeocodedPlace, HospitalItem, NearbyDoctorItem, smartcareApi } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { DoctorPortraitBadge, FacilityCardGraphic } from '../../components/Illustrations';
 import { OpenStreetMapView } from '../../components/OpenStreetMapView';
 import { AlertBanner, EmptyState } from '../../components/ui/UiPrimitives';
+import { AiWorkingIndicator } from '../../components/ui/WorkingStatus';
 
 const CARE_CATEGORIES = [
   { key: 'ALL', label: 'All Facilities' },
@@ -45,6 +46,10 @@ export function FindCarePage() {
   const [geocoding, setGeocoding] = useState(false);
   const [locatingLive, setLocatingLive] = useState(true);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  const [gpsAccuracyMeters, setGpsAccuracyMeters] = useState<number | null>(null);
+  const [placeSuggestions, setPlaceSuggestions] = useState<GeocodedPlace[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   const [radiusKm, setRadiusKm] = useState(25);
   const [autoSync, setAutoSync] = useState(true);
@@ -56,16 +61,32 @@ export function FindCarePage() {
   const [customProviders, setCustomProviders] = useState<HospitalItem[]>([]);
   const [osmHospitals, setOsmHospitals] = useState<HospitalItem[]>([]);
   const [doctors, setDoctors] = useState<DoctorItem[]>([]);
+  const [nearbyPortalDocs, setNearbyPortalDocs] = useState<NearbyDoctorItem[]>([]);
   const [teleDoctors, setTeleDoctors] = useState<DoctorItem[]>([]);
   const [selectedHospitalId, setSelectedHospitalId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
   const locationRunIdRef = useRef(0);
 
+  const persistConfirmedLocation = useCallback(
+    (lat: number, lng: number, label: string, precision: string) => {
+      try {
+        localStorage.setItem(
+          'smartcare_last_location',
+          JSON.stringify({ lat, lng, label, precision, updatedAt: new Date().toISOString() })
+        );
+      } catch {
+        // Ignore storage error
+      }
+    },
+    []
+  );
+
   const handleLiveLocation = useCallback(async () => {
     const runId = ++locationRunIdRef.current;
     setLocatingLive(true);
     setLocationNotice(null);
+    setGpsAccuracyMeters(null);
 
     let gpsResolved = false;
     let ipFallbackAttempted = false;
@@ -75,7 +96,9 @@ export function FindCarePage() {
       if (gpsResolved || runId !== locationRunIdRef.current) return;
       if (ipFallbackAttempted) {
         if (showGpsPromptNotice && ipCached && !ipCached.needsManualLocation && runId === locationRunIdRef.current) {
-          setLocationNotice(`Centered on your live region (${ipCached.label}). Allow browser GPS for street-level accuracy.`);
+          setLocationNotice(
+            `Using approximate IP region (${ipCached.label}, ~${ipCached.accuracyKm ?? 25} km accuracy). Allow browser GPS or search your street/pincode for pinpoint results.`
+          );
         }
         if (runId === locationRunIdRef.current) setLocatingLive(false);
         return;
@@ -96,8 +119,11 @@ export function FindCarePage() {
           setLocationMode('IP');
           setSearchInput(ipPlace.label);
           setActiveAreaLabel(ipPlace.label);
+          persistConfirmedLocation(ipPlace.lat, ipPlace.lng, ipPlace.label, 'IP_APPROXIMATE');
           if (showGpsPromptNotice) {
-            setLocationNotice(`Centered on your live region (${ipPlace.label}). Allow browser GPS for street-level accuracy.`);
+            setLocationNotice(
+              `Using approximate IP region (${ipPlace.label}, ~${ipPlace.accuracyKm ?? 25} km accuracy). Allow browser GPS or type your neighborhood/pincode above.`
+            );
           }
         }
       } catch {
@@ -117,15 +143,17 @@ export function FindCarePage() {
       return;
     }
 
-    // Center rapidly via IP region while waiting for browser GPS permission
+    // Center rapidly via IP region while requesting high-accuracy browser GPS
     void applyIpFallback(false);
 
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         if (runId !== locationRunIdRef.current) return;
         gpsResolved = true;
-        const lat = Number(pos.coords.latitude.toFixed(4));
-        const lng = Number(pos.coords.longitude.toFixed(4));
+        const lat = Number(pos.coords.latitude.toFixed(5));
+        const lng = Number(pos.coords.longitude.toFixed(5));
+        const acc = Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : null;
+        setGpsAccuracyMeters(acc);
         setCoords({ lat, lng });
         setFilterText('');
         setSelectedHospitalId(null);
@@ -136,10 +164,12 @@ export function FindCarePage() {
           if (runId !== locationRunIdRef.current) return;
           setSearchInput(place.label);
           setActiveAreaLabel(place.label);
+          persistConfirmedLocation(lat, lng, place.label, 'GPS_EXACT');
         } catch {
           if (runId !== locationRunIdRef.current) return;
           setSearchInput('Live GPS Location');
           setActiveAreaLabel('Live GPS Location');
+          persistConfirmedLocation(lat, lng, 'Live GPS Location', 'GPS_EXACT');
         } finally {
           if (runId === locationRunIdRef.current) setLocatingLive(false);
         }
@@ -149,9 +179,9 @@ export function FindCarePage() {
           void applyIpFallback(true);
         }
       },
-      { enableHighAccuracy: false, timeout: 4500, maximumAge: 60000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
     );
-  }, []);
+  }, [persistConfirmedLocation]);
 
   useEffect(() => {
     smartcareApi.getSpecializations().then(setSpecializations).catch(() => {});
@@ -200,6 +230,14 @@ export function FindCarePage() {
       smartcareApi.searchHospitals(params),
       smartcareApi.searchDoctors(params),
       smartcareApi.listCustomProviders(coords).catch(() => [] as HospitalItem[]),
+      smartcareApi
+        .listNearbyDoctors({
+          lat: coords.lat,
+          lng: coords.lng,
+          specialty: specialty || undefined,
+          radiusKm,
+        })
+        .catch(() => [] as NearbyDoctorItem[]),
     ]);
 
     const osmReq = smartcareApi
@@ -207,12 +245,13 @@ export function FindCarePage() {
       .catch(() => [] as HospitalItem[]);
 
     Promise.all([curatedReq, osmReq])
-      .then(([[hList, dList, customList], osmList]) => {
+      .then(([[hList, dList, customList, portalDocs], osmList]) => {
         if (!active) return;
         setCuratedHospitals(hList.map((h) => ({ ...h, facilityType: h.facilityType || 'Hospital', source: 'CURATED' })));
         setCustomProviders(customList);
         setOsmHospitals(osmList);
         setDoctors(dList);
+        setNearbyPortalDocs(portalDocs.filter((p) => p.isPortalDoctor));
         setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
 
         if (dList.length === 0) {
@@ -288,8 +327,38 @@ export function FindCarePage() {
     setSelectedHospitalId(id);
   }, []);
 
+  // Debounced live location autocomplete suggestions when user types city/area/pincode
+  useEffect(() => {
+    const q = searchInput.trim();
+    if (q.length < 3 || q === activeAreaLabel) {
+      setPlaceSuggestions([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      smartcareApi
+        .geocodeLocation(q)
+        .then((places) => setPlaceSuggestions(places.slice(0, 5)))
+        .catch(() => setPlaceSuggestions([]));
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, activeAreaLabel]);
+
+  function applySuggestion(place: GeocodedPlace) {
+    setCoords({ lat: place.lat, lng: place.lng });
+    setSearchInput(place.label);
+    setActiveAreaLabel(place.label.split(',')[0]);
+    setLocationMode('SEARCHED');
+    setGpsAccuracyMeters(null);
+    setFilterText('');
+    setSelectedHospitalId(null);
+    setShowSuggestions(false);
+    setLocationNotice(null);
+    persistConfirmedLocation(place.lat, place.lng, place.label, 'OSM_GEOCODE');
+  }
+
   async function handleUnifiedSearch(e: React.FormEvent) {
     e.preventDefault();
+    setShowSuggestions(false);
     const term = searchInput.trim();
     if (!term) {
       setFilterText('');
@@ -314,11 +383,7 @@ export function FindCarePage() {
     try {
       const places = await smartcareApi.geocodeLocation(term);
       if (places.length > 0) {
-        setCoords({ lat: places[0].lat, lng: places[0].lng });
-        setActiveAreaLabel(places[0].label.split(',')[0]);
-        setLocationMode('SEARCHED');
-        setFilterText('');
-        setSelectedHospitalId(null);
+        applySuggestion(places[0]);
       } else {
         setFilterText(term);
         setLocationNotice(`Filtering visible listings for "${term}".`);
@@ -373,18 +438,24 @@ export function FindCarePage() {
       {/* Simplified Unified Search & Filter Row */}
       <div className="sc-card p-5 space-y-4 w-full">
         <form onSubmit={handleUnifiedSearch} className="grid gap-3 md:grid-cols-12 items-end">
-          <div className="space-y-1 md:col-span-6">
+          <div className="relative space-y-1 md:col-span-6">
             <label htmlFor="osm-place-input" className="block text-sm font-medium text-[var(--color-navy)]">
-              Your city, neighborhood, or hospital name
+              Your city, neighborhood, pincode, or hospital name
             </label>
             <div className="flex gap-2">
               <input
                 id="osm-place-input"
                 type="text"
                 value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Enter your city, area, or hospital name..."
+                onFocus={() => setShowSuggestions(true)}
+                onBlur={() => window.setTimeout(() => setShowSuggestions(false), 180)}
+                onChange={(e) => {
+                  setSearchInput(e.target.value);
+                  setShowSuggestions(true);
+                }}
+                placeholder="Enter neighborhood, city, pincode, or hospital..."
                 className="sc-input text-sm"
+                autoComplete="off"
               />
               <button
                 type="submit"
@@ -395,6 +466,30 @@ export function FindCarePage() {
                 <span>{geocoding ? 'Searching...' : 'Search'}</span>
               </button>
             </div>
+            {showSuggestions && placeSuggestions.length > 0 && (
+              <div className="absolute left-0 right-0 top-full z-20 mt-1 overflow-hidden rounded-xl border border-[var(--color-border)] bg-white shadow-lg">
+                <p className="border-b border-[var(--color-border)] bg-slate-50 px-3 py-1.5 text-[11px] font-medium text-[var(--color-ink-muted)]">
+                  Select a location for exact coordinates:
+                </p>
+                <ul className="m-0 max-h-52 list-none divide-y divide-[var(--color-border)] overflow-y-auto p-0">
+                  {placeSuggestions.map((place, idx) => (
+                    <li key={`${place.lat}-${place.lng}-${idx}`}>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          applySuggestion(place);
+                        }}
+                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-[var(--color-navy)] hover:bg-[var(--color-primary-soft)]"
+                      >
+                        <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--color-primary)]" aria-hidden="true" />
+                        <span className="truncate">{place.label}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
 
           <div className="space-y-1 md:col-span-4">
@@ -496,6 +591,23 @@ export function FindCarePage() {
           </AlertBanner>
         )}
         {apiError && <AlertBanner tone="danger" role="alert">{apiError}</AlertBanner>}
+
+        <AiWorkingIndicator
+          active={locatingLive || loading || geocoding}
+          label={
+            locatingLive
+              ? 'Locking high-accuracy live location...'
+              : geocoding
+                ? `Locating "${searchInput}" on OpenStreetMap...`
+                : `Syncing nearby hospitals & specialists around ${activeAreaLabel}...`
+          }
+          detail="Fetching live OpenStreetMap listings, Wikimedia facility photos, and verified directory profiles."
+          completedText={
+            !locatingLive && !loading && combinedHospitals.length > 0
+              ? `Found ${combinedHospitals.length} healthcare facilities around ${activeAreaLabel}`
+              : undefined
+          }
+        />
       </div>
 
       {/* WIDE RECTANGLE OPENSTREETMAP ON TOP */}
@@ -506,10 +618,14 @@ export function FindCarePage() {
             <span>Interactive OpenStreetMap</span>
           </span>
 
-          <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-[var(--color-navy)]">
+          <span className="inline-flex flex-wrap items-center gap-1.5 text-xs sm:text-sm font-medium text-[var(--color-navy)]">
             <MapPin className="h-4 w-4 text-[var(--color-primary)]" aria-hidden="true" />
             <span>
-              {locationMode === 'GPS' ? 'Live GPS: ' : locationMode === 'IP' ? 'Live Region: ' : 'Area: '}
+              {locationMode === 'GPS'
+                ? `GPS Locked (${gpsAccuracyMeters ? `±${gpsAccuracyMeters}m` : 'High Accuracy'}): `
+                : locationMode === 'IP'
+                  ? 'Approximate IP Region (~25km): '
+                  : 'Area: '}
               {activeAreaLabel}
             </span>
           </span>
@@ -563,11 +679,28 @@ export function FindCarePage() {
                   }`}
                 >
                   <div>
-                    <FacilityCardGraphic
-                      facilityType={h.facilityType}
-                      emergency={h.emergencyAvailable}
-                      verified={isVerified}
-                    />
+                    {h.imageUrl && !brokenImages[`h-${h.id}`] ? (
+                      <div className="relative h-36 w-full overflow-hidden bg-slate-100">
+                        <img
+                          src={h.imageUrl}
+                          alt={`${h.name} photograph`}
+                          loading="lazy"
+                          onError={() => setBrokenImages((prev) => ({ ...prev, [`h-${h.id}`]: true }))}
+                          className="h-full w-full object-cover"
+                        />
+                        {h.osmTags?.imageCredit && (
+                          <span className="absolute bottom-2 right-2 rounded bg-black/65 px-2 py-0.5 text-[10px] font-medium text-white">
+                            {h.osmTags.imageCredit}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <FacilityCardGraphic
+                        facilityType={h.facilityType}
+                        emergency={h.emergencyAvailable}
+                        verified={isVerified}
+                      />
+                    )}
                     <div className="p-5 space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="space-y-1">
@@ -667,7 +800,7 @@ export function FindCarePage() {
 
         {loading ? (
           <div className="sc-card p-6 text-sm text-[var(--color-ink-muted)]">Loading specialist profiles...</div>
-        ) : displayedDoctors.length === 0 ? (
+        ) : displayedDoctors.length === 0 && nearbyPortalDocs.length === 0 ? (
           <EmptyState
             icon={Building2}
             title="No specialists matched this specialty"
@@ -675,6 +808,53 @@ export function FindCarePage() {
           />
         ) : (
           <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+            {nearbyPortalDocs.map((pd) => (
+              <article key={`portal-${pd.doctorEmail}`} className="sc-card p-5 flex flex-col justify-between gap-4 border-[var(--color-primary-border)]">
+                <div className="flex items-start gap-4">
+                  {pd.imageUrl && !brokenImages[`d-${pd.doctorEmail}`] ? (
+                    <img
+                      src={pd.imageUrl}
+                      alt={`${pd.fullName} profile photo`}
+                      loading="lazy"
+                      onError={() => setBrokenImages((prev) => ({ ...prev, [`d-${pd.doctorEmail}`]: true }))}
+                      className="h-12 w-12 shrink-0 rounded-full border border-[var(--color-border)] object-cover"
+                    />
+                  ) : (
+                    <DoctorPortraitBadge name={pd.fullName} />
+                  )}
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 mb-1">
+                          Active Portal Physician
+                        </span>
+                        <h3 className="text-base font-semibold text-[var(--color-navy)] m-0">{pd.fullName}</h3>
+                        <p className="text-xs font-semibold text-[var(--color-primary)] m-0">{pd.specialty}</p>
+                      </div>
+                      <span className="font-mono-tabular text-sm font-semibold text-[var(--color-navy)]">
+                        ₹{pd.feeInr}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--color-ink-muted)] m-0">{pd.qualification}</p>
+                    <p className="text-xs font-medium text-[var(--color-navy)] m-0">
+                      {pd.affiliatedHospital} {pd.city ? `(${pd.city})` : ''}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-ink-muted)]">
+                  <span>{pd.teleconsultAvailable ? 'OPD & Video Triage' : 'Clinic Consultation'}</span>
+                  <div className="flex items-center gap-2">
+                    {pd.teleconsultAvailable && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--color-success-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--color-success)]">
+                        <Video className="h-3 w-3" aria-hidden="true" />
+                        Teleconsult
+                      </span>
+                    )}
+                    {pd.distanceKm != null && <span className="font-mono-tabular">{pd.distanceKm} km</span>}
+                  </div>
+                </div>
+              </article>
+            ))}
             {displayedDoctors.map((d) => (
               <article key={d.id} className="sc-card p-5 flex flex-col justify-between gap-4">
                 <div className="flex items-start gap-4">

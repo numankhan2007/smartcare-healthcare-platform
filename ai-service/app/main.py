@@ -4,44 +4,53 @@ from __future__ import annotations
 
 import logging
 import os
+import uuid
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Literal
 
 import httpx
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from app.gemini_client import enrich_with_gemini, enrich_with_gemini_media
 from app.ml_triage import MEDICAL_DISCLAIMER, SPECIALIST_GUIDANCE, classifier
-from app.osm_client import fetch_nearby_osm_hospitals, geocode_location, geolocate_ip, reverse_geocode
+from app.osm_client import fetch_nearby_osm_hospitals, geocode_location, geolocate_ip, resolve_osm_facility_images, reverse_geocode
 from app.portal_store import (
+    _haversine_km,
     create_caretaker_invitation,
     create_custom_provider,
     create_doctor_consultation,
     create_doctor_slot,
+    create_notification,
     create_support_request,
     delete_custom_provider,
     delete_doctor_slot,
     delete_health_article,
     get_admin_report_summary,
     get_doctor_profile,
+    get_patient_snapshot,
     get_preferences,
     init_portal_db,
     list_audit_logs,
     list_connected_patients_for_caretaker,
     list_custom_providers,
     list_doctor_consultations,
+    list_doctor_directory,
     list_doctor_slots,
     list_health_articles,
     list_invitations_for_user,
+    list_notifications,
     list_role_onboarding,
     list_support_requests,
     log_audit,
+    mark_all_notifications_read,
+    mark_notification_read,
     record_ai_telemetry,
     resolve_support_request,
     respond_to_invitation,
@@ -50,6 +59,7 @@ from app.portal_store import (
     save_role_onboarding,
     update_doctor_consultation,
     update_doctor_slot_status,
+    update_invitation_permissions,
     upsert_doctor_profile,
     upsert_patient_snapshot,
 )
@@ -57,7 +67,10 @@ from app.report_analyzer import analyze_report_text, extract_text_from_upload
 from app.voice_router import parse_voice_command_smart
 
 USER_SERVICE_URL = os.getenv("USER_SERVICE_URL", "http://localhost:8081").rstrip("/")
+HOSPITAL_SERVICE_URL = os.getenv("HOSPITAL_SERVICE_URL", "http://localhost:8083").rstrip("/")
 CARETAKER_SERVICE_URL = os.getenv("CARETAKER_SERVICE_URL", "http://localhost:8084").rstrip("/")
+UPLOAD_DIR = Path(os.getenv("SMARTCARE_UPLOAD_DIR", str(Path(__file__).resolve().parents[1] / "data" / "uploads")))
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 CANONICAL_SPECIALISTS = sorted(SPECIALIST_GUIDANCE.keys())
 IMAGE_EXTENSIONS: dict[str, str] = {
@@ -489,7 +502,98 @@ async def osm_nearby_hospitals(
     lng: float = Query(..., ge=-180.0, le=180.0),
     radiusKm: float = Query(default=15.0, ge=1.0, le=100.0),
 ) -> list[dict[str, Any]]:
-    return await fetch_nearby_osm_hospitals(lat, lng, radius_km=radiusKm)
+    facilities = await fetch_nearby_osm_hospitals(lat, lng, radius_km=radiusKm)
+    try:
+        return await resolve_osm_facility_images(facilities, max_lookups=8)
+    except Exception:
+        return facilities
+
+
+class ProviderEnrichRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=200)
+    facilityType: str = Field(default="Hospital", max_length=60)
+    address: str = Field(default="", max_length=300)
+    city: str = Field(default="", max_length=120)
+    specialties: list[str] = Field(default_factory=list)
+    openingHours: str = Field(default="", max_length=250)
+    website: str = Field(default="", max_length=250)
+    emergencyAvailable: bool = False
+    osmTags: dict[str, Any] = Field(default_factory=dict)
+
+
+@app.post("/api/v1/ai/locations/enrich-provider")
+async def enrich_provider_details(payload: ProviderEnrichRequest) -> dict[str, Any]:
+    """Use Gemini + verified OSM/registry attributes to organize facility preparation guidance without inventing facts."""
+    wiki_summary = str((payload.osmTags or {}).get("wikiSummary") or "").strip()
+    wheelchair_tag = str((payload.osmTags or {}).get("wheelchair") or "").strip()
+    operator_tag = str((payload.osmTags or {}).get("operator") or "").strip()
+    beds_tag = str((payload.osmTags or {}).get("beds") or "").strip()
+    specs_text = ", ".join(payload.specialties) if payload.specialties else payload.facilityType
+
+    accessibility_fallback = (
+        f"OpenStreetMap lists wheelchair access as '{wheelchair_tag}'. Confirm ramp and elevator access at the desk before arrival."
+        if wheelchair_tag
+        else "Wheelchair accessibility is not explicitly recorded in OpenStreetMap for this listing; confirm entrance access by phone."
+    )
+    hours_fallback = (
+        f"Recorded hours: {payload.openingHours}."
+        if payload.openingHours
+        else "Operating hours were not published in the public listing; verify OPD timings by phone prior to travel."
+    )
+    fallback_response = {
+        "overview": (
+            wiki_summary
+            or f"{payload.name} is listed as a {payload.facilityType.lower()} in {payload.city or 'your selected area'} "
+               f"covering {specs_text}."
+        ),
+        "servicesSummary": [
+            f"Listed care focus: {specs_text}",
+            "Emergency care availability indicated in directory." if payload.emergencyAvailable else "Contact facility desk to verify emergency intake capacity.",
+            *( [f"Operated by: {operator_tag}"] if operator_tag else [] ),
+            *( [f"Listed capacity: {beds_tag} beds (directory tag)"] if beds_tag else [] ),
+        ],
+        "preparationChecklist": [
+            "Carry valid photo ID and prior lab reports or imaging summaries.",
+            "Bring an updated list of current medications and known allergies.",
+            "Verify doctor OPD hours and accepted payment/insurance plans before departing.",
+        ],
+        "questionsForDesk": [
+            f"Is a {payload.specialties[0] if payload.specialties else 'relevant specialist'} available for walk-in or scheduled consultation today?",
+            "What identification, referral, or prior report copies are needed at registration?",
+            "Can accessibility or wheelchair assistance be arranged at the main entrance?",
+        ],
+        "accessibilityNote": accessibility_fallback,
+        "openingHoursSummary": hours_fallback,
+        "modelSource": "verified-metadata-fallback",
+    }
+
+    prompt = (
+        "You are a careful healthcare navigation assistant. Summarize ONLY the provided verified metadata for a hospital/clinic listing. "
+        "NEVER invent phone numbers, opening hours, doctor names, bed counts, ratings, or medical claims not present in the facts. "
+        "Return valid JSON ONLY with exact keys: "
+        "overview (string, 2 concise sentences), "
+        "servicesSummary (array of 2-4 short strings strictly grounded in provided specialties/tags), "
+        "preparationChecklist (array of 3 practical items a patient should bring), "
+        "questionsForDesk (array of 3 helpful questions to verify by phone), "
+        "accessibilityNote (short string reflecting provided wheelchair tag or stating unverified), "
+        "openingHoursSummary (short string reflecting provided hours or stating to confirm).\n"
+        f"Facts: Name={payload.name}; Type={payload.facilityType}; City={payload.city}; Address={payload.address}; "
+        f"Specialties={specs_text}; Emergency={payload.emergencyAvailable}; OpeningHours={payload.openingHours or 'Not listed'}; "
+        f"Website={payload.website or 'None'}; Tags={payload.osmTags}"
+    )
+    enriched = await enrich_with_gemini(prompt)
+    if enriched and isinstance(enriched.get("overview"), str) and enriched["overview"].strip():
+        record_ai_telemetry("PROVIDER_GUIDE", payload.facilityType.upper(), "NONE")
+        return {
+            "overview": enriched["overview"].strip()[:500],
+            "servicesSummary": [str(x)[:180] for x in (enriched.get("servicesSummary") or fallback_response["servicesSummary"])[:4]],
+            "preparationChecklist": [str(x)[:180] for x in (enriched.get("preparationChecklist") or fallback_response["preparationChecklist"])[:4]],
+            "questionsForDesk": [str(x)[:180] for x in (enriched.get("questionsForDesk") or fallback_response["questionsForDesk"])[:4]],
+            "accessibilityNote": str(enriched.get("accessibilityNote") or accessibility_fallback)[:240],
+            "openingHoursSummary": str(enriched.get("openingHoursSummary") or hours_fallback)[:240],
+            "modelSource": "google-gemini-provider-guide",
+        }
+    return fallback_response
 
 
 
@@ -498,17 +602,29 @@ class InvitationCreateRequest(BaseModel):
     caretakerName: str = Field(..., min_length=2, max_length=120)
     relationship: str = Field(..., min_length=2, max_length=80)
     permissions: list[str] = Field(default_factory=lambda: ["HEALTH_SUMMARY", "SOS_ALERTS"])
+    caretakerPhone: str = Field(default="", max_length=40)
+    caregiverAge: int | None = Field(default=None, ge=15, le=75)
+    safeguardingNotes: str = Field(default="", max_length=400)
+    primaryContact: bool = False
 
 
 class InvitationRespondRequest(BaseModel):
     status: str = Field(..., min_length=4, max_length=20)
 
 
+class InvitationPermissionsUpdate(BaseModel):
+    permissions: list[str] = Field(default_factory=list)
+
+
 class PatientSnapshotRequest(BaseModel):
-    bloodGroup: str = ""
-    allergies: str = ""
-    emergencyNotes: str = ""
-    latestSpecialist: str = ""
+    bloodGroup: str | None = None
+    allergies: str | None = None
+    emergencyNotes: str | None = None
+    latestSpecialist: str | None = None
+    patientPhone: str | None = None
+    age: int | None = Field(default=None, ge=0, le=120)
+    gender: str | None = None
+    chronicConditions: str | None = None
     activeSos: list[dict[str, Any]] | None = None
 
 
@@ -530,6 +646,9 @@ class CustomProviderRequest(BaseModel):
     latitude: float = Field(..., ge=-90.0, le=90.0)
     longitude: float = Field(..., ge=-180.0, le=180.0)
     phone: str = Field(..., min_length=5, max_length=40)
+    website: str = Field(default="", max_length=250)
+    openingHours: str = Field(default="", max_length=200)
+    imageUrl: str = Field(default="", max_length=400)
     specialties: list[str] = Field(default_factory=lambda: ["General Physician"])
     emergencyAvailable: bool = False
     rating: float = Field(default=4.6, ge=0.0, le=5.0)
@@ -698,6 +817,10 @@ async def post_portal_invitation(
             caretaker_name=payload.caretakerName,
             relationship=payload.relationship,
             permissions=payload.permissions,
+            caretaker_phone=payload.caretakerPhone,
+            caregiver_age=payload.caregiverAge,
+            safeguarding_notes=payload.safeguardingNotes,
+            primary_contact=payload.primaryContact,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -721,6 +844,27 @@ async def put_portal_invitation(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     if not updated:
         raise HTTPException(status_code=404, detail="Invitation not found or invalid status.")
+    return updated
+
+
+@app.put("/api/v1/ai/portal/invitations/{inv_id}/permissions")
+async def put_portal_invitation_permissions(
+    inv_id: int,
+    payload: InvitationPermissionsUpdate,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    user = await _resolve_authenticated_user(authorization)
+    try:
+        updated = update_invitation_permissions(
+            inv_id,
+            str(user["email"]),
+            str(user["role"]).upper(),
+            payload.permissions,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    if not updated:
+        raise HTTPException(status_code=404, detail="Invitation not found.")
     return updated
 
 
@@ -787,6 +931,12 @@ async def generate_caretaker_care_brief(
     }
 
 
+@app.get("/api/v1/ai/portal/patient-snapshot")
+async def read_patient_snapshot(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    user = await _resolve_authenticated_user(authorization)
+    return get_patient_snapshot(str(user["email"]), str(user.get("fullName") or user["email"]))
+
+
 @app.post("/api/v1/ai/portal/patient-snapshot")
 async def sync_patient_snapshot(
     payload: PatientSnapshotRequest,
@@ -796,6 +946,7 @@ async def sync_patient_snapshot(
     role = str(user.get("role", "")).upper()
     if role not in {"PATIENT", "ADMIN"}:
         raise HTTPException(status_code=403, detail="Only patient or administrator accounts can update patient snapshots.")
+    resolved_phone = payload.patientPhone if payload.patientPhone is not None else (user.get("phoneNumber") or None)
     upsert_patient_snapshot(
         patient_email=str(user["email"]),
         patient_name=str(user.get("fullName") or user["email"]),
@@ -804,6 +955,10 @@ async def sync_patient_snapshot(
         emergency_notes=payload.emergencyNotes,
         latest_specialist=payload.latestSpecialist,
         active_sos=payload.activeSos,
+        patient_phone=resolved_phone,
+        age=payload.age,
+        gender=payload.gender,
+        chronic_conditions=payload.chronicConditions,
     )
     return {"synced": True}
 
@@ -899,6 +1054,9 @@ class DoctorProfileUpdate(BaseModel):
     feeInr: int = Field(default=600, ge=0, le=20000)
     teleconsultAvailable: bool = True
     bio: str = Field(default="", max_length=1000)
+    imageUrl: str = Field(default="", max_length=400)
+    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
+    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
 
 
 class DoctorSlotCreate(BaseModel):
@@ -914,7 +1072,7 @@ class DoctorSlotStatusUpdate(BaseModel):
 
 
 class DoctorConsultationCreate(BaseModel):
-    doctorEmail: str = Field(default="dr.kavya@smartcare.health", max_length=160)
+    doctorEmail: str = Field(default="", max_length=160)
     patientEmail: str = Field(..., min_length=4, max_length=160)
     patientName: str = Field(..., min_length=2, max_length=120)
     age: int | None = Field(default=None, ge=0, le=120)
@@ -922,6 +1080,10 @@ class DoctorConsultationCreate(BaseModel):
     symptomsSummary: str = Field(..., min_length=3, max_length=1500)
     labFlagsSummary: str = Field(default="", max_length=1000)
     urgency: str = Field(default="MODERATE", max_length=24)
+    targetSpecialty: str = Field(default="", max_length=100)
+    targetHospital: str = Field(default="", max_length=180)
+    patientCity: str = Field(default="", max_length=120)
+    distanceKm: float | None = Field(default=None, ge=0.0, le=20000.0)
 
 
 class DoctorConsultationUpdate(BaseModel):
@@ -1182,3 +1344,176 @@ async def read_admin_reports(authorization: str | None = Header(default=None)) -
     user = await _resolve_authenticated_user(authorization)
     _require_admin(user)
     return get_admin_report_summary()
+
+
+def _is_valid_image_magic(raw: bytes, ext: str) -> bool:
+    if ext == ".png":
+        return raw.startswith(b"\x89PNG\r\n\x1a\n")
+    if ext in {".jpg", ".jpeg"}:
+        return raw.startswith(b"\xff\xd8")
+    if ext == ".webp":
+        return raw.startswith(b"RIFF") and b"WEBP" in raw[:16]
+    return False
+
+
+@app.post("/api/v1/ai/portal/media/upload")
+async def upload_portal_media(
+    file: UploadFile = File(...),
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Upload a verified clinic, hospital, or physician photo for public discovery pages."""
+    user = await _resolve_authenticated_user(authorization)
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in IMAGE_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Unsupported image format. Please upload PNG, JPG, JPEG, or WEBP.")
+    raw = await file.read(MAX_IMAGE_BYTES + 1)
+    if not raw:
+        raise HTTPException(status_code=400, detail="Uploaded image file is empty.")
+    if len(raw) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=400, detail="Image exceeds the 5 MB upload limit.")
+    if not _is_valid_image_magic(raw, ext):
+        raise HTTPException(status_code=400, detail="File header does not match a valid PNG, JPEG, or WEBP image.")
+
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    saved_name = f"{uuid.uuid4().hex}{ext}"
+    (UPLOAD_DIR / saved_name).write_bytes(raw)
+    log_audit(str(user["email"]), str(user.get("role", "USER")), "MEDIA_UPLOADED", saved_name, f"Size: {len(raw)} bytes")
+    return {
+        "url": f"/api/v1/ai/portal/media/{saved_name}",
+        "filename": saved_name,
+        "sizeBytes": len(raw),
+    }
+
+
+@app.get("/api/v1/ai/portal/media/{filename}")
+def get_portal_media(filename: str) -> FileResponse:
+    """Safely serve uploaded hospital, clinic, and physician images."""
+    if not filename or Path(filename).name != filename or ".." in filename:
+        raise HTTPException(status_code=400, detail="Invalid media filename.")
+    ext = Path(filename).suffix.lower()
+    if ext not in IMAGE_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Unsupported media extension.")
+    upload_root = UPLOAD_DIR.resolve()
+    target = (upload_root / filename).resolve()
+    if target.parent != upload_root or not target.is_file():
+        raise HTTPException(status_code=404, detail="Image not found.")
+    return FileResponse(target, media_type=IMAGE_EXTENSIONS[ext], headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/api/v1/ai/portal/doctors/nearby")
+async def get_nearby_doctors(
+    lat: float | None = Query(default=None, ge=-90.0, le=90.0),
+    lng: float | None = Query(default=None, ge=-180.0, le=180.0),
+    specialty: str = Query(default="", max_length=100),
+    city: str = Query(default="", max_length=100),
+    radiusKm: float = Query(default=35.0, ge=1.0, le=200.0),
+) -> list[dict[str, Any]]:
+    """Combine portal physicians and nearby hospital directory doctors ordered by proximity and specialty match."""
+    portal_docs = list_doctor_directory(lat=lat, lng=lng, specialty=specialty)
+    for item in portal_docs:
+        item["isPortalDoctor"] = True
+
+    combined: list[dict[str, Any]] = list(portal_docs)
+    seen_names = {str(d.get("fullName") or "").strip().lower() for d in combined}
+
+    # Include matching doctors from hospital-service when reachable so nearby searches show local specialists too
+    try:
+        async with httpx.AsyncClient(timeout=2.5) as client:
+            params: dict[str, str] = {}
+            if specialty.strip():
+                params["specialty"] = specialty.strip()
+            if city.strip():
+                params["city"] = city.strip()
+            resp = await client.get(f"{HOSPITAL_SERVICE_URL}/api/v1/doctors", params=params)
+            hosp_resp = None
+            if lat is not None and lng is not None:
+                hosp_resp = await client.get(
+                    f"{HOSPITAL_SERVICE_URL}/api/v1/hospitals",
+                    params={"lat": str(lat), "lng": str(lng), "radiusKm": str(radiusKm)},
+                )
+            hosp_by_id: dict[int, dict[str, Any]] = {}
+            if hosp_resp is not None and hosp_resp.status_code == 200 and isinstance(hosp_resp.json(), list):
+                for h in hosp_resp.json():
+                    if isinstance(h, dict) and h.get("id") is not None:
+                        hosp_by_id[int(h["id"])] = h
+            if resp.status_code == 200 and isinstance(resp.json(), list):
+                for hd in resp.json():
+                    if not isinstance(hd, dict):
+                        continue
+                    d_name = str(hd.get("fullName") or hd.get("name") or "").strip()
+                    if not d_name or d_name.lower() in seen_names:
+                        continue
+                    hosp = hosp_by_id.get(int(hd["hospitalId"])) if hd.get("hospitalId") is not None else None
+                    raw_dist = hd.get("distanceKm")
+                    dist = (
+                        float(raw_dist)
+                        if raw_dist is not None
+                        else (float(hosp["distanceKm"]) if hosp and hosp.get("distanceKm") is not None else None)
+                    )
+                    if dist is None and lat is not None and lng is not None and hosp and hosp.get("latitude") and hosp.get("longitude"):
+                        dist = _haversine_km(lat, lng, float(hosp["latitude"]), float(hosp["longitude"]))
+                    spec_q = specialty.strip().lower()
+                    raw_spec = str(hd.get("specialization") or hd.get("specialty") or "General Physician")
+                    spec_val = raw_spec.lower()
+                    spec_match = (not spec_q) or (spec_q in spec_val) or (spec_val in spec_q)
+                    combined.append(
+                        {
+                            "doctorEmail": "triage-queue@smartcare.health",
+                            "fullName": d_name,
+                            "specialty": raw_spec,
+                            "qualification": hd.get("qualification") or "MBBS",
+                            "affiliatedHospital": hd.get("hospitalName") or (hosp.get("name") if hosp else "Affiliated Facility"),
+                            "city": hd.get("hospitalCity") or (hosp.get("city") if hosp else city) or "",
+                            "feeInr": int(hd.get("consultationFee") or 600),
+                            "teleconsultAvailable": bool(hd.get("teleconsultAvailable", False)),
+                            "imageUrl": "",
+                            "latitude": hosp.get("latitude") if hosp else None,
+                            "longitude": hosp.get("longitude") if hosp else None,
+                            "distanceKm": dist,
+                            "specialtyMatch": spec_match,
+                            "isPortalDoctor": False,
+                            "hospitalId": hd.get("hospitalId"),
+                            "source": "HOSPITAL_DIRECTORY",
+                        }
+                    )
+                    seen_names.add(d_name.lower())
+    except Exception:
+        pass
+
+    combined.sort(
+        key=lambda d: (
+            0 if d.get("specialtyMatch") else 1,
+            0 if d.get("isPortalDoctor") else 1,
+            d["distanceKm"] if d.get("distanceKm") is not None else 99999.0,
+        )
+    )
+    return combined[:20]
+
+
+@app.get("/api/v1/ai/portal/notifications")
+async def read_user_notifications(
+    unreadOnly: bool = False,
+    limit: int = Query(default=40, ge=1, le=100),
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    user = await _resolve_authenticated_user(authorization)
+    return list_notifications(str(user["email"]), unread_only=unreadOnly, limit=limit)
+
+
+@app.post("/api/v1/ai/portal/notifications/{notif_id}/read")
+async def mark_single_notification_read(
+    notif_id: int,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    user = await _resolve_authenticated_user(authorization)
+    updated = mark_notification_read(notif_id, str(user["email"]))
+    if not updated:
+        raise HTTPException(status_code=404, detail="Notification not found.")
+    return updated
+
+
+@app.post("/api/v1/ai/portal/notifications/read-all")
+async def mark_user_notifications_read_all(authorization: str | None = Header(default=None)) -> dict[str, int]:
+    user = await _resolve_authenticated_user(authorization)
+    updated = mark_all_notifications_read(str(user["email"]))
+    return {"updated": updated}

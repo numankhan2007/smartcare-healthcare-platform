@@ -5,6 +5,8 @@ import {
   CalendarClock,
   CheckCircle2,
   ClipboardList,
+  ImagePlus,
+  LocateFixed,
   Plus,
   Sparkles,
   Stethoscope,
@@ -20,6 +22,8 @@ import {
 } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { AlertBanner, EmptyState, StatusBadge } from '../../components/ui/UiPrimitives';
+import { CustomChipAdder } from '../../components/ui/CustomChipAdder';
+import { AiWorkingIndicator } from '../../components/ui/WorkingStatus';
 
 const SPECIALTY_OPTIONS = [
   'General Physician',
@@ -450,6 +454,13 @@ export function DoctorConsultationsPage({ onAnnounce }: { onAnnounce: (msg: stri
                     {item.patientName} {item.age ? `(${item.age} yrs)` : ''}
                   </h2>
                   <p className="text-xs text-[var(--color-ink-subtle)] m-0">{item.patientEmail}</p>
+                  {(item.targetHospital || item.patientCity || item.distanceKm != null) && (
+                    <p className="text-[11px] text-[var(--color-primary)] font-medium m-0 mt-0.5">
+                      Routed{item.patientCity ? ` from ${item.patientCity}` : ''}
+                      {item.targetHospital ? ` · ${item.targetHospital}` : ''}
+                      {item.distanceKm != null ? ` (~${item.distanceKm} km)` : ''}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   <StatusBadge tone={urgencyTone(item.urgency)} label={item.urgency} />
@@ -482,6 +493,12 @@ export function DoctorConsultationsPage({ onAnnounce }: { onAnnounce: (msg: stri
                     {briefingId === item.id ? 'Generating...' : item.aiBrief ? 'Refresh Brief' : 'Generate Brief'}
                   </button>
                 </div>
+                <AiWorkingIndicator
+                  active={briefingId === item.id}
+                  label="Generating clinician triage summary..."
+                  detail="Extracting chief complaint, risk signals, and intake questions."
+                  completedText={item.aiBrief ? `Prep brief ready for ${item.patientName}: ${item.aiBrief.slice(0, 120)}` : undefined}
+                />
                 <p className="text-xs text-[var(--color-ink)] m-0">
                   {item.aiBrief || 'Click Generate Brief to condense intake symptoms and abnormal lab values into a 30-second prep note.'}
                 </p>
@@ -642,7 +659,7 @@ export function DoctorSchedulePage({ onAnnounce }: { onAnnounce: (msg: string) =
             <label htmlFor="slot-day" className="block text-xs font-medium text-[var(--color-navy)]">
               Days *
             </label>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1.5 items-center">
               {DAY_PRESETS.map((d) => (
                 <button
                   key={d}
@@ -657,6 +674,13 @@ export function DoctorSchedulePage({ onAnnounce }: { onAnnounce: (msg: string) =
                   {d}
                 </button>
               ))}
+              <CustomChipAdder
+                buttonLabel="Add your own"
+                inputLabel="Custom day pattern"
+                placeholder="e.g., Mon & Fri evenings"
+                existingValues={DAY_PRESETS}
+                onAdd={(val) => setDayLabel(val)}
+              />
             </div>
             <input id="slot-day" required value={dayLabel} onChange={(e) => setDayLabel(e.target.value)} className="sc-input text-sm" />
           </div>
@@ -665,7 +689,7 @@ export function DoctorSchedulePage({ onAnnounce }: { onAnnounce: (msg: string) =
             <label htmlFor="slot-time" className="block text-xs font-medium text-[var(--color-navy)]">
               Time Window *
             </label>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1.5 items-center">
               {TIME_PRESETS.map((t) => (
                 <button
                   key={t}
@@ -680,6 +704,13 @@ export function DoctorSchedulePage({ onAnnounce }: { onAnnounce: (msg: string) =
                   {t}
                 </button>
               ))}
+              <CustomChipAdder
+                buttonLabel="Add your own"
+                inputLabel="Custom time window"
+                placeholder="e.g., 04:30 PM - 07:30 PM"
+                existingValues={TIME_PRESETS}
+                onAdd={(val) => setTimeWindow(val)}
+              />
             </div>
             <input id="slot-time" required value={timeWindow} onChange={(e) => setTimeWindow(e.target.value)} className="sc-input text-sm" />
           </div>
@@ -782,8 +813,69 @@ export function DoctorProfilePage({ onAnnounce }: { onAnnounce: (msg: string) =>
   });
   const [feeDraft, setFeeDraft] = useState('600');
   const [saving, setSaving] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [locatingClinic, setLocatingClinic] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !token) return;
+    setUploadingPhoto(true);
+    setError(null);
+    try {
+      const uploaded = await smartcareApi.uploadPortalMedia(file, token);
+      setForm((prev) => ({ ...prev, imageUrl: uploaded.url }));
+      setSavedMsg('Practice photo uploaded. Click Save Practice Profile to publish it publicly.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to upload doctor portrait.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  }
+
+  async function handleDetectClinicLocation() {
+    setLocatingClinic(true);
+    setError(null);
+    if (typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = Number(pos.coords.latitude.toFixed(5));
+          const lng = Number(pos.coords.longitude.toFixed(5));
+          let resolvedCity = form.city;
+          try {
+            const place = await smartcareApi.reverseGeocodeCoords(lat, lng);
+            resolvedCity = place.city || place.label || form.city;
+          } catch {
+            // Keep existing city text
+          }
+          setForm((prev) => ({ ...prev, latitude: lat, longitude: lng, city: resolvedCity }));
+          setSavedMsg(`Clinic GPS coordinates set (${lat}, ${lng}). Save profile to enable nearby patient routing.`);
+          setLocatingClinic(false);
+        },
+        async () => {
+          if (form.city.trim().length >= 2) {
+            try {
+              const places = await smartcareApi.geocodeLocation(form.city.trim());
+              if (places[0]) {
+                setForm((prev) => ({ ...prev, latitude: places[0].lat, longitude: places[0].lng }));
+                setSavedMsg(`Matched coordinates for "${form.city.trim()}" (${places[0].lat.toFixed(4)}, ${places[0].lng.toFixed(4)}).`);
+                setLocatingClinic(false);
+                return;
+              }
+            } catch {
+              // Fall through
+            }
+          }
+          setError('Unable to detect GPS coordinates automatically. Enter your Primary City above first or enable browser GPS.');
+          setLocatingClinic(false);
+        },
+        { enableHighAccuracy: true, timeout: 9000 }
+      );
+      return;
+    }
+    setLocatingClinic(false);
+  }
 
   useEffect(() => {
     if (!token) return;
@@ -821,6 +913,9 @@ export function DoctorProfilePage({ onAnnounce }: { onAnnounce: (msg: string) =>
           feeInr: Math.round(parsedFee),
           teleconsultAvailable: form.teleconsultAvailable,
           bio: form.bio,
+          imageUrl: form.imageUrl || '',
+          latitude: form.latitude ?? null,
+          longitude: form.longitude ?? null,
         },
         token
       );
@@ -968,6 +1063,62 @@ export function DoctorProfilePage({ onAnnounce }: { onAnnounce: (msg: string) =>
             onChange={(e) => setForm({ ...form, bio: e.target.value })}
             className="sc-input text-sm"
           />
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4">
+          <div className="space-y-2">
+            <label htmlFor="doc-photo-upload" className="block text-sm font-medium text-[var(--color-navy)]">
+              Practice Portrait / Clinic Photo (PNG, JPG, WEBP)
+            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              {form.imageUrl && (
+                <img
+                  src={form.imageUrl}
+                  alt="Doctor practice preview"
+                  className="h-14 w-14 rounded-full border border-[var(--color-border)] object-cover bg-white"
+                />
+              )}
+              <label
+                htmlFor="doc-photo-upload"
+                className="sc-btn-secondary !min-h-[38px] cursor-pointer inline-flex items-center gap-1.5 text-xs"
+              >
+                <ImagePlus className="h-4 w-4 text-[var(--color-primary)]" aria-hidden="true" />
+                <span>{uploadingPhoto ? 'Uploading...' : form.imageUrl ? 'Replace Photo' : 'Upload Photo'}</span>
+              </label>
+              <input
+                id="doc-photo-upload"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(e) => void handlePhotoUpload(e)}
+                className="sr-only"
+              />
+            </div>
+            <AiWorkingIndicator
+              active={uploadingPhoto}
+              label="Uploading doctor portrait..."
+              completedText={form.imageUrl ? 'Photo ready for public directory display.' : undefined}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <span className="block text-sm font-medium text-[var(--color-navy)]">
+              Clinic Location Coordinates (for Nearby Patient Triage)
+            </span>
+            <p className="text-xs text-[var(--color-ink-muted)] m-0">
+              {form.latitude != null && form.longitude != null
+                ? `Active coordinates: ${form.latitude.toFixed(4)}, ${form.longitude.toFixed(4)}`
+                : 'No clinic coordinates set yet. Set coordinates so nearby symptom assessments route to you first.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => void handleDetectClinicLocation()}
+              disabled={locatingClinic}
+              className="sc-btn-secondary !min-h-[38px] inline-flex items-center gap-1.5 text-xs"
+            >
+              <LocateFixed className="h-3.5 w-3.5 text-[var(--color-primary)]" aria-hidden="true" />
+              <span>{locatingClinic ? 'Detecting Coordinates...' : 'Use Live GPS / Match City'}</span>
+            </button>
+          </div>
         </div>
 
         {error && <AlertBanner tone="danger" role="alert">{error}</AlertBanner>}

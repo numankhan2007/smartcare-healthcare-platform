@@ -1,6 +1,7 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { NotificationProvider } from './context/NotificationContext';
 import { PublicLayout } from './components/layout/PublicLayout';
 import { AdminLayout, CaretakerLayout, DoctorLayout, PatientLayout } from './components/layout/RoleLayouts';
 import { RequireAuth } from './components/guards/RoleGuard';
@@ -146,11 +147,12 @@ export function AppRoutes() {
   const location = useLocation();
 
   return (
-    <ErrorBoundary resetKey={`${location.pathname}${location.search}`}>
-      <OfflineStatusNotice />
-      <Suspense fallback={<div className="p-8 text-sm text-[var(--color-ink-muted)]">Loading workspace...</div>}>
-        <ScrollToHash />
-        <Routes>
+    <NotificationProvider>
+      <ErrorBoundary resetKey={`${location.pathname}${location.search}`}>
+        <OfflineStatusNotice />
+        <Suspense fallback={<div className="p-8 text-sm text-[var(--color-ink-muted)]">Loading workspace...</div>}>
+          <ScrollToHash />
+          <Routes>
         {/* Area 1: Dedicated Landing & Public Pages */}
         <Route path="/" element={<PublicLayout variant="landing" announcement={announcement}><HomePage /></PublicLayout>} />
         <Route path="/about" element={<PublicLayout announcement={announcement}><AboutPage /></PublicLayout>} />
@@ -208,10 +210,11 @@ export function AppRoutes() {
         <Route path="/diet" element={<StatePreservingRedirect to="/health-tracking" />} />
         <Route path="/auth" element={<StatePreservingRedirect to="/login" />} />
 
-        <Route path="*" element={<AdaptivePatientOrPublic announcement={announcement}><NotFoundPage /></AdaptivePatientOrPublic>} />
-      </Routes>
-    </Suspense>
-    </ErrorBoundary>
+          <Route path="*" element={<AdaptivePatientOrPublic announcement={announcement}><NotFoundPage /></AdaptivePatientOrPublic>} />
+          </Routes>
+        </Suspense>
+      </ErrorBoundary>
+    </NotificationProvider>
   );
 }
 

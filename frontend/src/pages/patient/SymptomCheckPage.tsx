@@ -4,6 +4,8 @@ import { ArrowLeft, ArrowRight, CheckCircle2, Mic, MicOff } from 'lucide-react';
 import { PatientMedicalProfile, smartcareApi } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { AlertBanner, ClinicalDisclaimer, EmergencyBanner } from '../../components/ui/UiPrimitives';
+import { CustomChipAdder } from '../../components/ui/CustomChipAdder';
+import { AiWorkingIndicator } from '../../components/ui/WorkingStatus';
 
 const SEVERITIES = [
   { value: 'MILD', label: 'Mild', hint: 'Manageable discomfort; daily activities continue normally.' },
@@ -93,7 +95,9 @@ export function SymptomCheckPage({ onAnnounce }: { onAnnounce: (msg: string) => 
   const [chestOrBreathingRedFlag, setChestOrBreathingRedFlag] = useState<boolean | null>(null);
 
   const [listening, setListening] = useState(false);
+  const [clarifyingLoading, setClarifyingLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [customExamples, setCustomExamples] = useState<Record<string, string[]>>({});
   const [stepError, setStepError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -167,13 +171,15 @@ export function SymptomCheckPage({ onAnnounce }: { onAnnounce: (msg: string) => 
       return;
     }
     if (step === 3 && needsEmergencyFollowup) {
+      setClarifyingLoading(true);
       smartcareApi
         .clarifySymptomsAi({
           symptoms: combinedText || mainSymptom.trim(),
           age: age.trim() ? Number(age) : undefined,
         })
         .then((res) => setClarifyingQuestions(res.questions || []))
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => setClarifyingLoading(false));
       setStep(4);
       return;
     }
@@ -349,7 +355,7 @@ export function SymptomCheckPage({ onAnnounce }: { onAnnounce: (msg: string) => 
                   Quick-fill common symptoms in {activeCategoryObj.label}:
                 </span>
                 <div className="flex flex-wrap gap-2">
-                  {activeCategoryObj.examples.map((ex) => (
+                  {[...activeCategoryObj.examples, ...(customExamples[activeCategoryObj.key] || [])].map((ex) => (
                     <button
                       key={ex}
                       type="button"
@@ -364,6 +370,22 @@ export function SymptomCheckPage({ onAnnounce }: { onAnnounce: (msg: string) => 
                       + {ex}
                     </button>
                   ))}
+                  <CustomChipAdder
+                    buttonLabel="Add your own"
+                    inputLabel={`Add custom ${activeCategoryObj.label} symptom`}
+                    placeholder="e.g., Jaw stiffness when chewing"
+                    existingValues={[...activeCategoryObj.examples, ...(customExamples[activeCategoryObj.key] || [])]}
+                    onAdd={(val) => {
+                      setCustomExamples((prev) => ({
+                        ...prev,
+                        [activeCategoryObj.key]: [...(prev[activeCategoryObj.key] || []), val],
+                      }));
+                      setMainSymptom(val);
+                      setSymptomsDetail(val);
+                      setDetailTouched(false);
+                      setStepError(null);
+                    }}
+                  />
                 </div>
               </div>
             </div>
@@ -621,6 +643,17 @@ export function SymptomCheckPage({ onAnnounce }: { onAnnounce: (msg: string) => 
         )}
 
         {stepError && <AlertBanner tone="danger" role="alert">{stepError}</AlertBanner>}
+        {(clarifyingLoading || submitting) && (
+          <AiWorkingIndicator
+            active
+            label={
+              clarifyingLoading
+                ? 'Preparing tailored AI screening follow-up questions...'
+                : 'Analyzing symptoms & checking red-flag safety thresholds...'
+            }
+            detail="Matching symptom patterns to clinical specialist pathways and checking urgency signs."
+          />
+        )}
         {submitError && (
           <AlertBanner tone="danger" role="alert" title="Guidance Temporarily Unavailable">
             {submitError}{' '}

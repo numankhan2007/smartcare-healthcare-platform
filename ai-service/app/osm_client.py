@@ -155,6 +155,16 @@ def _parse_overpass_elements(
 
         emergency = str(tags.get("emergency", "")).lower() == "yes" or tags.get("amenity") == "hospital"
         phone = str(tags.get("phone") or tags.get("contact:phone") or "Via OpenStreetMap listing").strip()
+        website = str(tags.get("website") or tags.get("contact:website") or tags.get("url") or "").strip()
+        email = str(tags.get("email") or tags.get("contact:email") or "").strip()
+        operator = str(tags.get("operator") or "").strip()
+        wheelchair = str(tags.get("wheelchair") or "").strip()
+        beds = str(tags.get("beds") or "").strip()
+        raw_image = str(tags.get("image") or tags.get("contact:webcam") or "").strip()
+        wikimedia_commons = str(tags.get("wikimedia_commons") or "").strip()
+        wikipedia = str(tags.get("wikipedia") or "").strip()
+        wikidata = str(tags.get("wikidata") or "").strip()
+        direct_image = raw_image if raw_image.startswith(("https://", "http://")) else ""
         amenity_raw = str(tags.get("amenity") or tags.get("healthcare") or "hospital").lower()
         facility_type = (
             "Pharmacy"
@@ -166,6 +176,21 @@ def _parse_overpass_elements(
 
         elem_type = str(elem.get("type") or "node").lower()
         type_offset = 200_000_000_000 if elem_type == "way" else 300_000_000_000 if elem_type == "relation" else 100_000_000_000
+        osm_url = f"https://www.openstreetmap.org/{elem_type}/{osm_id}" if osm_id else ""
+        osm_tags = {
+            k: v
+            for k, v in {
+                "operator": operator,
+                "wheelchair": wheelchair,
+                "beds": beds,
+                "email": email,
+                "wikimediaCommons": wikimedia_commons,
+                "wikipedia": wikipedia,
+                "wikidata": wikidata,
+                "osmUrl": osm_url,
+            }.items()
+            if v
+        }
 
         facilities.append(
             {
@@ -179,9 +204,12 @@ def _parse_overpass_elements(
                 "rating": 0.0,
                 "emergencyAvailable": emergency,
                 "phone": phone,
+                "website": website,
+                "imageUrl": direct_image,
                 "openingHours": str(tags.get("opening_hours") or "").strip(),
                 "specialties": specialties[:4],
                 "distanceKm": _haversine_km(origin_lat, origin_lng, f_lat, f_lng),
+                "osmTags": osm_tags,
                 "source": "OSM",
             }
         )
@@ -237,6 +265,7 @@ def _parse_nominatim_pois(
         elem_type = str(item.get("osm_type") or "node").lower()
         type_offset = 200_000_000_000 if elem_type == "way" else 300_000_000_000 if elem_type == "relation" else 100_000_000_000
 
+        osm_url = f"https://www.openstreetmap.org/{elem_type}/{osm_id}" if osm_id else ""
         facilities.append(
             {
                 "id": -(type_offset + (osm_id or len(facilities) + 1)),
@@ -249,9 +278,12 @@ def _parse_nominatim_pois(
                 "rating": 0.0,
                 "emergencyAvailable": poi_raw == "hospital",
                 "phone": "Via OpenStreetMap listing",
+                "website": "",
+                "imageUrl": "",
                 "openingHours": "",
                 "specialties": [poi_type, "General Care"],
                 "distanceKm": _haversine_km(origin_lat, origin_lng, f_lat, f_lng),
+                "osmTags": {"osmUrl": osm_url} if osm_url else {},
                 "source": "OSM",
             }
         )
@@ -351,32 +383,165 @@ async def fetch_nearby_osm_hospitals(
 
 
 async def reverse_geocode(lat: float, lng: float) -> dict[str, Any]:
-    """Resolve latitude/longitude to a clean neighborhood/city label via Nominatim."""
+    """Resolve latitude/longitude to a detailed neighborhood/city/postcode label via Nominatim."""
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json", "Accept-Language": "en"}
     try:
         async with httpx.AsyncClient(timeout=4.5, headers=headers) as client:
             resp = await client.get(
                 "https://nominatim.openstreetmap.org/reverse",
-                params={"lat": str(lat), "lon": str(lng), "format": "jsonv2", "addressdetails": "1"},
+                params={"lat": str(lat), "lon": str(lng), "format": "jsonv2", "zoom": "18", "addressdetails": "1"},
             )
             if resp.status_code == 200:
                 data = resp.json()
                 addr = data.get("address") or {}
-                area = addr.get("suburb") or addr.get("neighbourhood") or addr.get("town") or ""
-                city = addr.get("city") or addr.get("state_district") or addr.get("state") or ""
-                label = ", ".join(p for p in (area, city) if p) or str(data.get("display_name") or "").split(",")[0]
+                road = str(addr.get("road") or addr.get("pedestrian") or "").strip()
+                area = str(
+                    addr.get("neighbourhood")
+                    or addr.get("suburb")
+                    or addr.get("city_district")
+                    or addr.get("town")
+                    or addr.get("village")
+                    or ""
+                ).strip()
+                city = str(addr.get("city") or addr.get("town") or addr.get("state_district") or addr.get("state") or "").strip()
+                postcode = str(addr.get("postcode") or "").strip()
+                state = str(addr.get("state") or "").strip()
+                parts = []
+                for p in (road, area, city):
+                    if p and p not in parts:
+                        parts.append(p)
+                label = ", ".join(parts[:3]) or str(data.get("display_name") or "").split(",")[0]
+                if postcode and postcode not in label:
+                    label = f"{label} ({postcode})" if label else postcode
                 if label:
-                    return {"label": label, "lat": lat, "lng": lng, "source": "OSM_REVERSE"}
+                    return {
+                        "label": label,
+                        "city": city or area,
+                        "postcode": postcode,
+                        "state": state,
+                        "lat": lat,
+                        "lng": lng,
+                        "source": "OSM_REVERSE",
+                    }
     except Exception:
         pass
-    return {"label": "Current GPS Location", "lat": lat, "lng": lng, "source": "GPS"}
+    return {"label": "Current GPS Location", "city": "", "postcode": "", "state": "", "lat": lat, "lng": lng, "source": "GPS"}
+
+
+_osm_image_cache: dict[str, tuple[float, dict[str, str]]] = {}
+
+
+async def resolve_single_osm_image(facility: dict[str, Any]) -> dict[str, str]:
+    """Resolve real Wikimedia Commons / Wikipedia thumbnail + summary for an OSM facility when tagged."""
+    existing_img = str(facility.get("imageUrl") or "").strip()
+    tags = facility.get("osmTags") if isinstance(facility.get("osmTags"), dict) else {}
+    commons_tag = str(tags.get("wikimediaCommons") or "").strip()
+    wiki_tag = str(tags.get("wikipedia") or "").strip()
+    wikidata_tag = str(tags.get("wikidata") or "").strip()
+
+    if existing_img:
+        return {"imageUrl": existing_img, "imageCredit": "OpenStreetMap image tag", "wikiSummary": ""}
+
+    cache_key = f"{commons_tag}|{wiki_tag}|{wikidata_tag}".strip("|")
+    if not cache_key:
+        return {"imageUrl": "", "imageCredit": "", "wikiSummary": ""}
+
+    now = time.monotonic()
+    cached = _osm_image_cache.get(cache_key)
+    if cached and now - cached[0] < 1800:
+        return dict(cached[1])
+
+    headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    resolved = {"imageUrl": "", "imageCredit": "", "wikiSummary": ""}
+
+    try:
+        async with httpx.AsyncClient(timeout=2.4, headers=headers) as client:
+            # 1. Explicit Wikimedia Commons File: tag -> Commons API imageinfo
+            if commons_tag.lower().startswith("file:"):
+                resp = await client.get(
+                    "https://commons.wikimedia.org/w/api.php",
+                    params={
+                        "action": "query",
+                        "titles": commons_tag,
+                        "prop": "imageinfo",
+                        "iiprop": "url",
+                        "iiurlwidth": "800",
+                        "format": "json",
+                    },
+                )
+                if resp.status_code == 200:
+                    pages = (resp.json().get("query") or {}).get("pages") or {}
+                    for page in pages.values():
+                        info = (page.get("imageinfo") or [{}])[0]
+                        thumb = str(info.get("thumburl") or info.get("url") or "").strip()
+                        if thumb:
+                            resolved["imageUrl"] = thumb
+                            resolved["imageCredit"] = "Wikimedia Commons"
+                            break
+
+            # 2. Wikipedia tag (e.g. "en:Victoria Hospital, Bangalore") -> REST page summary thumbnail & extract
+            if wiki_tag and ":" in wiki_tag:
+                lang, _, title = wiki_tag.partition(":")
+                lang = lang.strip().lower() or "en"
+                slug = title.strip().replace(" ", "_")
+                if slug:
+                    resp = await client.get(f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{slug}")
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        extract = str(data.get("extract") or "").strip()
+                        if extract:
+                            resolved["wikiSummary"] = extract[:450]
+                        if not resolved["imageUrl"]:
+                            thumb = str((data.get("thumbnail") or {}).get("source") or (data.get("originalimage") or {}).get("source") or "").strip()
+                            if thumb:
+                                resolved["imageUrl"] = thumb
+                                resolved["imageCredit"] = "Wikimedia / Wikipedia"
+
+            # 3. Wikidata P18 fallback if still no image
+            if not resolved["imageUrl"] and wikidata_tag.startswith("Q"):
+                resp = await client.get(f"https://www.wikidata.org/wiki/Special:EntityData/{wikidata_tag}.json")
+                if resp.status_code == 200:
+                    ent = ((resp.json().get("entities") or {}).get(wikidata_tag) or {})
+                    p18 = ((ent.get("claims") or {}).get("P18") or [])
+                    if p18:
+                        filename = str((((p18[0].get("mainsnak") or {}).get("datavalue") or {}).get("value")) or "").strip()
+                        if filename:
+                            resolved["imageUrl"] = f"https://commons.wikimedia.org/wiki/Special:FilePath/{filename.replace(' ', '_')}?width=800"
+                            resolved["imageCredit"] = "Wikimedia Commons (Wikidata)"
+    except Exception:
+        pass
+
+    _osm_image_cache[cache_key] = (now, dict(resolved))
+    return resolved
+
+
+async def resolve_osm_facility_images(facilities: list[dict[str, Any]], max_lookups: int = 8) -> list[dict[str, Any]]:
+    """Enrich up to `max_lookups` OSM facilities with real Wikimedia/Wikipedia thumbnails without blocking."""
+    targets = [
+        f
+        for f in facilities
+        if not f.get("imageUrl")
+        and isinstance(f.get("osmTags"), dict)
+        and any(f["osmTags"].get(k) for k in ("wikimediaCommons", "wikipedia", "wikidata"))
+    ][:max_lookups]
+    if not targets:
+        return facilities
+    results = await asyncio.gather(*(resolve_single_osm_image(item) for item in targets), return_exceptions=True)
+    for item, res in zip(targets, results):
+        if isinstance(res, dict):
+            if res.get("imageUrl"):
+                item["imageUrl"] = res["imageUrl"]
+                item["osmTags"] = {**(item.get("osmTags") or {}), "imageCredit": res.get("imageCredit", "Wikimedia Commons")}
+            if res.get("wikiSummary"):
+                item["osmTags"] = {**(item.get("osmTags") or {}), "wikiSummary": res["wikiSummary"]}
+    return facilities
 
 
 _ip_geo_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
 async def geolocate_ip(client_ip: str | None = None) -> dict[str, Any]:
-    """Detect approximate live location via IP geolocation services when GPS is unavailable."""
+    """Detect approximate live location via multi-provider IP geolocation when GPS is unavailable."""
     cache_key = str(client_ip or "self")
     now = time.monotonic()
     cached = _ip_geo_cache.get(cache_key)
@@ -384,9 +549,19 @@ async def geolocate_ip(client_ip: str | None = None) -> dict[str, Any]:
         return dict(cached[1])
 
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+
+    def _extract_ipinfo(d: dict[str, Any]) -> tuple[Any, Any, str]:
+        loc = str(d.get("loc") or "")
+        if "," not in loc:
+            return None, None, ""
+        la, _, lo = loc.partition(",")
+        return la.strip(), lo.strip(), ", ".join(p for p in (d.get("city"), d.get("region")) if p)
+
     endpoints = [
         ("https://ipwho.is/", lambda d: (d.get("latitude"), d.get("longitude"), ", ".join(p for p in (d.get("city"), d.get("region")) if p)) if d.get("success", True) else (None, None, "")),
         ("https://ipapi.co/json/", lambda d: (d.get("latitude"), d.get("longitude"), ", ".join(p for p in (d.get("city"), d.get("region")) if p))),
+        ("https://ipinfo.io/json", _extract_ipinfo),
+        ("https://freeipapi.com/api/json", lambda d: (d.get("latitude"), d.get("longitude"), ", ".join(p for p in (d.get("cityName"), d.get("regionName")) if p))),
     ]
     if client_ip and client_ip not in {"127.0.0.1", "::1", "localhost"} and not client_ip.startswith(("10.", "192.168.", "172.16.", "172.17.", "172.18.", "172.19.", "172.2", "172.3")):
         endpoints.insert(
@@ -406,6 +581,8 @@ async def geolocate_ip(client_ip: str | None = None) -> dict[str, Any]:
                             "lat": float(lat),
                             "lng": float(lng),
                             "source": "IP_GEOLOCATION",
+                            "precision": "IP_APPROXIMATE",
+                            "accuracyKm": 25.0,
                         }
                         _ip_geo_cache[cache_key] = (now, result)
                         return dict(result)
@@ -416,5 +593,6 @@ async def geolocate_ip(client_ip: str | None = None) -> dict[str, Any]:
         "lat": 20.5937,
         "lng": 78.9629,
         "source": "DEFAULT_CENTER",
+        "precision": "UNVERIFIED",
         "needsManualLocation": True,
     }

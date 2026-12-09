@@ -5,6 +5,7 @@ import { ReportAnalysisResponse, smartcareApi } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { loadSavedReports, saveAnalyzedReport, SavedLabReport } from '../lib/storage';
 import { AlertBanner, ClinicalDisclaimer } from '../components/ui/UiPrimitives';
+import { AiWorkingIndicator } from '../components/ui/WorkingStatus';
 
 const REPORT_TEMPLATES: { key: string; label: string; sample: string }[] = [
   {
@@ -185,6 +186,13 @@ export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void 
           </div>
 
           {error && <AlertBanner tone="danger" role="alert">{error}</AlertBanner>}
+
+          <AiWorkingIndicator
+            active={loading}
+            label="Analyzing lab report with Gemini & biomarker parser..."
+            detail="Reading uploaded PDF/image/text and flagging out-of-range measurements."
+            completedText={result ? `Analyzed ${result.markers.length} biomarkers (${result.abnormal_count} flagged): ${result.summary.slice(0, 120)}` : undefined}
+          />
 
           <button type="submit" disabled={loading} className="sc-btn-primary w-full inline-flex items-center justify-center gap-2 text-sm">
             <Upload className="h-4 w-4" aria-hidden="true" />

@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { BellRing, Check, ExternalLink, MapPin, Plus, Send, ShieldAlert, Trash2, X } from 'lucide-react';
-import { smartcareApi, Caregiver, PortalInvitation, SosAlert } from '../lib/api';
+import { Link, useSearchParams } from 'react-router-dom';
+import { BellRing, Check, ExternalLink, Mail, MapPin, Phone, Plus, Send, ShieldAlert, ShieldCheck, Trash2, UserCheck, X } from 'lucide-react';
+import { smartcareApi, Caregiver, PatientSharedSnapshot, PortalInvitation, SosAlert } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { useNotifications } from '../context/NotificationContext';
 import { AlertBanner, ClinicalDisclaimer, ConfirmDialog, StatusBadge } from '../components/ui/UiPrimitives';
 import { useDialogLightDismiss } from '../lib/useDialogLightDismiss';
+import { CustomChipAdder } from '../components/ui/CustomChipAdder';
 
 const RELATIONSHIP_CATEGORIES = [
   'Spouse / Partner',
@@ -24,12 +26,17 @@ const SOS_PRESETS = [
 
 export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) {
   const { token } = useAuth();
+  const { refreshNotifications } = useNotifications();
   const [searchParams] = useSearchParams();
   const [caregivers, setCaregivers] = useState<Caregiver[]>([]);
   const [alerts, setAlerts] = useState<SosAlert[]>([]);
   const [invitations, setInvitations] = useState<PortalInvitation[]>([]);
+  const [snapshot, setSnapshot] = useState<PatientSharedSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [sosMessage, setSosMessage] = useState(SOS_PRESETS[0]);
+  const [customRelationships, setCustomRelationships] = useState<string[]>([]);
+  const [customSosPresets, setCustomSosPresets] = useState<string[]>([]);
   const [sosLocation, setSosLocation] = useState('Home');
   const [sosCoords, setSosCoords] = useState<{ lat: number; lng: number } | null>(null);
 
@@ -39,10 +46,13 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
   const [relationship, setRelationship] = useState(RELATIONSHIP_CATEGORIES[0]);
   const [phoneNumber, setPhoneNumber] = useState('');
   const [email, setEmail] = useState('');
+  const [safeguardingNotes, setSafeguardingNotes] = useState('');
   const [consent, setConsent] = useState(false);
   const [primaryContact, setPrimaryContact] = useState(true);
   const [sendPortalInvite, setSendPortalInvite] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
+  const [invitingId, setInvitingId] = useState<number | null>(null);
+  const [updatingPermId, setUpdatingPermId] = useState<number | null>(null);
   const [sosFeedback, setSosFeedback] = useState<string | null>(null);
   const [sosModalError, setSosModalError] = useState<string | null>(null);
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
@@ -61,10 +71,12 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
       smartcareApi.listCaregivers(token),
       smartcareApi.listSosAlerts(token),
       smartcareApi.listPortalInvitations(token),
-    ]).then(([cgRes, alRes, invRes]) => {
+      smartcareApi.getPatientSnapshot(token),
+    ]).then(([cgRes, alRes, invRes, snapRes]) => {
       if (cgRes.status === 'fulfilled') setCaregivers(cgRes.value);
       if (alRes.status === 'fulfilled') setAlerts(alRes.value);
       if (invRes.status === 'fulfilled') setInvitations(invRes.value);
+      if (snapRes.status === 'fulfilled') setSnapshot(snapRes.value);
       if (cgRes.status === 'rejected' && alRes.status === 'rejected') {
         setError('Unable to load caregiver details right now.');
       }
@@ -105,6 +117,7 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
           phoneNumber: cleanPhone,
           email: email.trim() || undefined,
           consentAcknowledged: consent,
+          safeguardingNotes: safeguardingNotes.trim() || undefined,
           primaryContact,
         },
         token
@@ -122,10 +135,15 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
               caretakerName: fullName.trim(),
               relationship,
               permissions: ['HEALTH_SUMMARY', 'SOS_ALERTS'],
+              caretakerPhone: cleanPhone,
+              caregiverAge: numAge,
+              safeguardingNotes: safeguardingNotes.trim(),
+              primaryContact,
             },
             token
           );
           setInvitations((prev) => [inv, ...prev]);
+          void refreshNotifications();
         } catch (invErr) {
           inviteWarn = true;
           setError(invErr instanceof Error ? `Caregiver saved, but portal invite notice: ${invErr.message}` : 'Caregiver saved, but portal invitation could not be sent.');
@@ -137,6 +155,7 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
       setRelationship(RELATIONSHIP_CATEGORIES[0]);
       setPhoneNumber('');
       setEmail('');
+      setSafeguardingNotes('');
       setPrimaryContact(false);
       setSendPortalInvite(true);
       setConsent(false);
@@ -152,12 +171,61 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
   async function handleRevokeInvitation(invId: number) {
     if (!token) return;
     setError(null);
+    setActionNotice(null);
     try {
       const updated = await smartcareApi.respondPortalInvitation(invId, 'REVOKED', token);
       setInvitations((prev) => prev.map((i) => (i.id === invId ? updated : i)));
+      setActionNotice(`Revoked Caretaker Portal access for ${updated.caretakerName}.`);
       onAnnounce('Portal invitation revoked.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to revoke invitation.');
+    }
+  }
+
+  async function handleInviteExistingCaregiver(cg: Caregiver) {
+    if (!token || !cg.email) return;
+    setInvitingId(cg.id);
+    setError(null);
+    setActionNotice(null);
+    try {
+      const inv = await smartcareApi.createPortalInvitation(
+        {
+          caretakerEmail: cg.email,
+          caretakerName: cg.fullName,
+          relationship: cg.relationship,
+          permissions: ['HEALTH_SUMMARY', 'SOS_ALERTS'],
+          caretakerPhone: cg.phoneNumber,
+          caregiverAge: cg.age,
+          safeguardingNotes: cg.safeguardingNotes || '',
+          primaryContact: cg.primaryContact,
+        },
+        token
+      );
+      setInvitations((prev) => [inv, ...prev]);
+      setActionNotice(`Portal invitation sent to ${cg.fullName} (${cg.email}).`);
+      void refreshNotifications();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to send Caretaker Portal invitation.');
+    } finally {
+      setInvitingId(null);
+    }
+  }
+
+  async function handleToggleInvitationPermission(inv: PortalInvitation, permKey: 'HEALTH_SUMMARY' | 'SOS_ALERTS') {
+    if (!token) return;
+    const has = inv.permissions.includes(permKey);
+    const nextPerms = has ? inv.permissions.filter((p) => p !== permKey) : [...inv.permissions, permKey];
+    setUpdatingPermId(inv.id);
+    setError(null);
+    try {
+      const updated = await smartcareApi.updateInvitationPermissions(inv.id, nextPerms, token);
+      setInvitations((prev) => prev.map((item) => (item.id === inv.id ? updated : item)));
+      setActionNotice(`Updated shared permissions for ${inv.caretakerName}.`);
+      void refreshNotifications();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update caretaker permissions.');
+    } finally {
+      setUpdatingPermId(null);
     }
   }
 
@@ -196,11 +264,20 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
           {
             activeSos: nextList
               .filter((x) => x.status === 'ACTIVE')
-              .map((x) => ({ message: x.message, locationLabel: x.locationLabel, triggeredAt: x.triggeredAt })),
+              .map((x) => ({
+                id: x.id,
+                status: x.status,
+                message: x.message,
+                locationLabel: x.locationLabel,
+                latitude: x.latitude,
+                longitude: x.longitude,
+                triggeredAt: x.triggeredAt,
+              })),
           },
           token
         )
         .catch(() => {});
+      void refreshNotifications();
       setSosFeedback(`SOS alert sent (${res.notifiedCount} registered caregiver(s) notified).`);
       onAnnounce('SOS assistance alert triggered.');
       sosDialogRef.current?.close();
@@ -253,7 +330,15 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
           {
             activeSos: nextList
               .filter((x) => x.status === 'ACTIVE')
-              .map((x) => ({ message: x.message, locationLabel: x.locationLabel, triggeredAt: x.triggeredAt })),
+              .map((x) => ({
+                id: x.id,
+                status: x.status,
+                message: x.message,
+                locationLabel: x.locationLabel,
+                latitude: x.latitude,
+                longitude: x.longitude,
+                triggeredAt: x.triggeredAt,
+              })),
           },
           token
         )
@@ -298,76 +383,219 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
       </section>
 
       {sosFeedback && <AlertBanner tone="danger" role="status">{sosFeedback}</AlertBanner>}
+      {actionNotice && <AlertBanner tone="success" role="status">{actionNotice}</AlertBanner>}
       {error && <AlertBanner tone="danger" role="alert">{error}</AlertBanner>}
 
       <div className="grid gap-6 lg:grid-cols-12">
-        <section className="lg:col-span-6 space-y-3.5" aria-labelledby="cg-list-heading">
+        <section className="lg:col-span-6 space-y-4" aria-labelledby="cg-list-heading">
           <h2 id="cg-list-heading" className="text-lg font-semibold text-[var(--color-navy)] m-0">
             Registered Caregivers ({caregivers.length})
           </h2>
           {caregivers.length === 0 ? (
-            <div className="sc-card p-6 text-sm text-[var(--color-ink-muted)]">
-              No caregivers added yet. Click &ldquo;Add Caregiver&rdquo; to register a trusted family contact aged 15–75.
+            <div className="sc-card p-6 text-sm text-[var(--color-ink-muted)] space-y-2">
+              <p className="m-0">
+                No emergency SMS/phone caregiver entries added yet for this session.
+                {invitations.some((i) => i.status === 'ACCEPTED')
+                  ? ' Your active Caretaker Portal connections are listed right below.'
+                  : ' Click "Add Caregiver" to register a trusted contact aged 15–75.'}
+              </p>
             </div>
           ) : (
-            caregivers.map((cg) => (
-              <article key={cg.id} className="sc-card p-5 flex items-center justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-base font-semibold text-[var(--color-navy)] m-0">{cg.fullName}</h3>
-                    {cg.primaryContact && (
-                      <span className="rounded-full bg-[var(--color-primary-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-primary)]">
-                        Primary
-                      </span>
-                    )}
+            caregivers.map((cg) => {
+              const matchingInv = cg.email
+                ? invitations.find((i) => i.caretakerEmail.toLowerCase() === cg.email?.toLowerCase())
+                : undefined;
+              return (
+                <article key={cg.id} className="sc-card p-5 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-base font-semibold text-[var(--color-navy)] m-0">{cg.fullName}</h3>
+                        {cg.primaryContact && (
+                          <span className="rounded-full bg-[var(--color-primary-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-primary)]">
+                            Primary
+                          </span>
+                        )}
+                        {matchingInv && (
+                          <StatusBadge
+                            tone={matchingInv.status === 'ACCEPTED' ? 'success' : matchingInv.status === 'PENDING' ? 'warning' : 'neutral'}
+                            label={`Portal: ${matchingInv.status}`}
+                          />
+                        )}
+                      </div>
+                      <p className="text-xs text-[var(--color-ink-muted)] m-0">
+                        {cg.relationship} · Eligible Age <span className="font-mono-tabular">{cg.age}</span> · Safeguarding consent confirmed
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRemoveTarget(cg)}
+                      aria-label={`Remove caregiver ${cg.fullName}`}
+                      className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--color-border)] text-[var(--color-ink-muted)] hover:text-[var(--color-danger)]"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
                   </div>
-                  <p className="text-sm text-[var(--color-ink-muted)] m-0 mt-1">
-                    {cg.relationship} · Age <span className="font-mono-tabular">{cg.age}</span> · {cg.phoneNumber}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setRemoveTarget(cg)}
-                  aria-label={`Remove caregiver ${cg.fullName}`}
-                  className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-[var(--color-border)] text-[var(--color-ink-muted)] hover:text-[var(--color-danger)]"
-                >
-                  <Trash2 className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </article>
-            ))
+
+                  <dl className="m-0 grid gap-2 sm:grid-cols-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-3 text-xs">
+                    <div>
+                      <dt className="text-[var(--color-ink-muted)]">Phone Number</dt>
+                      <dd className="m-0 mt-0.5 font-semibold text-[var(--color-navy)]">
+                        <a href={`tel:${cg.phoneNumber}`} className="inline-flex items-center gap-1 text-[var(--color-navy)] hover:text-[var(--color-primary)]">
+                          <Phone className="h-3.5 w-3.5 text-[var(--color-primary)]" aria-hidden="true" />
+                          <span className="font-mono-tabular">{cg.phoneNumber}</span>
+                        </a>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[var(--color-ink-muted)]">Portal Email</dt>
+                      <dd className="m-0 mt-0.5 font-medium text-[var(--color-navy)] break-all">
+                        {cg.email || 'Not provided (phone alerts only)'}
+                      </dd>
+                    </div>
+                    {cg.safeguardingNotes && (
+                      <div className="sm:col-span-2">
+                        <dt className="text-[var(--color-ink-muted)]">Care / Safeguarding Instructions</dt>
+                        <dd className="m-0 mt-0.5 text-[var(--color-ink)]">{cg.safeguardingNotes}</dd>
+                      </div>
+                    )}
+                  </dl>
+
+                  {cg.email && (!matchingInv || matchingInv.status === 'DECLINED' || matchingInv.status === 'REVOKED') && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={invitingId === cg.id}
+                        onClick={() => void handleInviteExistingCaregiver(cg)}
+                        className="sc-btn-secondary !min-h-[36px] inline-flex items-center gap-1.5 text-xs"
+                      >
+                        <Send className="h-3.5 w-3.5 text-[var(--color-primary)]" aria-hidden="true" />
+                        <span>{invitingId === cg.id ? 'Sending Invite...' : 'Send Caretaker Portal Invite'}</span>
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })
           )}
 
           {invitations.length > 0 && (
             <div className="sc-card p-5 space-y-3">
               <h3 className="text-base font-semibold text-[var(--color-navy)] m-0 flex items-center gap-2">
-                <Send className="h-4 w-4 text-[var(--color-primary)]" aria-hidden="true" />
-                <span>Caretaker Portal Access Invitations ({invitations.length})</span>
+                <UserCheck className="h-4 w-4 text-[var(--color-primary)]" aria-hidden="true" />
+                <span>Caretaker Portal Access &amp; Consent ({invitations.length})</span>
               </h3>
-              <ul className="m-0 list-none space-y-2 p-0">
-                {invitations.map((inv) => (
-                  <li key={inv.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-xs">
-                    <div>
-                      <strong className="text-[var(--color-navy)]">{inv.caretakerName}</strong> ({inv.caretakerEmail})
-                      <span className="block text-[var(--color-ink-muted)]">{inv.relationship}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StatusBadge
-                        tone={inv.status === 'ACCEPTED' ? 'success' : inv.status === 'PENDING' ? 'warning' : 'neutral'}
-                        label={inv.status}
-                      />
-                      {(inv.status === 'PENDING' || inv.status === 'ACCEPTED') && (
-                        <button
-                          type="button"
-                          onClick={() => handleRevokeInvitation(inv.id)}
-                          className="text-xs font-medium text-[var(--color-danger)] hover:underline"
-                        >
-                          Revoke
-                        </button>
+              <ul className="m-0 list-none space-y-3 p-0">
+                {invitations.map((inv) => {
+                  const canManagePerms = inv.status === 'PENDING' || inv.status === 'ACCEPTED';
+                  const allowHealth = inv.permissions.includes('HEALTH_SUMMARY');
+                  const allowSos = inv.permissions.includes('SOS_ALERTS');
+                  return (
+                    <li key={inv.id} className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-3.5 text-xs space-y-2.5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <strong className="text-sm text-[var(--color-navy)]">{inv.caretakerName}</strong>
+                            {inv.primaryContact && (
+                              <span className="rounded-full bg-[var(--color-primary-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--color-primary)]">
+                                Primary
+                              </span>
+                            )}
+                          </div>
+                          <p className="m-0 text-[var(--color-ink-muted)] flex flex-wrap items-center gap-2">
+                            <span>{inv.relationship}</span>
+                            {inv.caregiverAge != null && <span>· Age {inv.caregiverAge}</span>}
+                            <span className="inline-flex items-center gap-1 break-all">
+                              <Mail className="h-3 w-3 text-[var(--color-primary)]" aria-hidden="true" />
+                              {inv.caretakerEmail}
+                            </span>
+                            {inv.caretakerPhone && (
+                              <a href={`tel:${inv.caretakerPhone}`} className="inline-flex items-center gap-1 text-[var(--color-navy)] font-mono-tabular hover:underline">
+                                <Phone className="h-3 w-3 text-[var(--color-primary)]" aria-hidden="true" />
+                                {inv.caretakerPhone}
+                              </a>
+                            )}
+                          </p>
+                          {inv.safeguardingNotes && (
+                            <p className="m-0 text-[11px] text-[var(--color-ink)]">Note: {inv.safeguardingNotes}</p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <StatusBadge
+                            tone={inv.status === 'ACCEPTED' ? 'success' : inv.status === 'PENDING' ? 'warning' : 'neutral'}
+                            label={inv.status}
+                          />
+                          {canManagePerms && (
+                            <button
+                              type="button"
+                              onClick={() => handleRevokeInvitation(inv.id)}
+                              className="text-xs font-medium text-[var(--color-danger)] hover:underline"
+                            >
+                              Revoke
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {canManagePerms && (
+                        <div className="flex flex-wrap items-center gap-2 border-t border-[var(--color-border)] pt-2">
+                          <span className="text-[11px] font-medium text-[var(--color-ink-muted)] flex items-center gap-1">
+                            <ShieldCheck className="h-3.5 w-3.5 text-[var(--color-primary)]" aria-hidden="true" />
+                            Shared Access:
+                          </span>
+                          <label className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-white px-2.5 py-1 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={allowHealth}
+                              disabled={updatingPermId === inv.id}
+                              onChange={() => void handleToggleInvitationPermission(inv, 'HEALTH_SUMMARY')}
+                              className="accent-[var(--color-primary)]"
+                            />
+                            <span className="text-[11px] font-medium text-[var(--color-navy)]">Health Summary</span>
+                          </label>
+                          <label className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-white px-2.5 py-1 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={allowSos}
+                              disabled={updatingPermId === inv.id}
+                              onChange={() => void handleToggleInvitationPermission(inv, 'SOS_ALERTS')}
+                              className="accent-[var(--color-primary)]"
+                            />
+                            <span className="text-[11px] font-medium text-[var(--color-navy)]">SOS Alerts</span>
+                          </label>
+                        </div>
                       )}
-                    </div>
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ul>
+            </div>
+          )}
+
+          {snapshot && (
+            <div className="sc-card p-5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-[var(--color-navy)] m-0">
+                  Summary Shared With Authorized Caretakers
+                </h3>
+                <Link to="/profile" className="text-xs font-medium text-[var(--color-primary)] hover:underline">
+                  Edit in Health Profile
+                </Link>
+              </div>
+              <dl className="m-0 grid gap-2 sm:grid-cols-2 text-xs">
+                <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] p-2.5">
+                  <dt className="text-[var(--color-ink-muted)]">Blood Group &amp; Allergies</dt>
+                  <dd className="m-0 mt-0.5 font-medium text-[var(--color-navy)]">
+                    {snapshot.bloodGroup || 'Not set'} · {snapshot.allergies || 'None listed'}
+                  </dd>
+                </div>
+                <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] p-2.5">
+                  <dt className="text-[var(--color-ink-muted)]">Emergency Notes</dt>
+                  <dd className="m-0 mt-0.5 font-medium text-[var(--color-navy)]">
+                    {snapshot.emergencyNotes || 'No emergency instructions saved'}
+                  </dd>
+                </div>
+              </dl>
             </div>
           )}
         </section>
@@ -473,12 +701,24 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
                 onChange={(e) => setRelationship(e.target.value)}
                 className="sc-input text-sm"
               >
-                {RELATIONSHIP_CATEGORIES.map((r) => (
+                {[...RELATIONSHIP_CATEGORIES, ...customRelationships].map((r) => (
                   <option key={r} value={r}>
                     {r}
                   </option>
                 ))}
               </select>
+              <div className="pt-1">
+                <CustomChipAdder
+                  buttonLabel="Add your own"
+                  inputLabel="Custom relationship type"
+                  placeholder="e.g., Aunt, Neighbor, Physiotherapist"
+                  existingValues={[...RELATIONSHIP_CATEGORIES, ...customRelationships]}
+                  onAdd={(val) => {
+                    setCustomRelationships((prev) => [...prev, val]);
+                    setRelationship(val);
+                  }}
+                />
+              </div>
             </div>
           </div>
 
@@ -510,6 +750,20 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
                 className="sc-input"
               />
             </div>
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="cg-notes" className="block text-sm font-medium text-[var(--color-navy)]">
+              Safeguarding / Care Instructions (optional)
+            </label>
+            <input
+              id="cg-notes"
+              maxLength={300}
+              value={safeguardingNotes}
+              onChange={(e) => setSafeguardingNotes(e.target.value)}
+              placeholder="e.g., Preferred contact after 6 PM; has spare keys."
+              className="sc-input text-sm"
+            />
           </div>
 
           <label className="flex items-start gap-2.5 text-xs text-[var(--color-ink)] cursor-pointer">
@@ -583,8 +837,8 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
 
           <div className="space-y-1.5">
             <span className="block text-xs font-medium text-[var(--color-navy)]">Quick message presets:</span>
-            <div className="flex flex-wrap gap-1.5">
-              {SOS_PRESETS.map((msg) => (
+            <div className="flex flex-wrap gap-1.5 items-center">
+              {[...SOS_PRESETS, ...customSosPresets].map((msg) => (
                 <button
                   key={msg}
                   type="button"
@@ -594,6 +848,16 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
                   {msg}
                 </button>
               ))}
+              <CustomChipAdder
+                buttonLabel="Add your own"
+                inputLabel="Custom SOS quick preset"
+                placeholder="e.g., Need urgent pharmacy pickup for inhaler."
+                existingValues={[...SOS_PRESETS, ...customSosPresets]}
+                onAdd={(val) => {
+                  setCustomSosPresets((prev) => [...prev, val]);
+                  setSosMessage(val);
+                }}
+              />
             </div>
           </div>
 

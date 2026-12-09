@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { ArrowLeft, Building2, ExternalLink, MapPin, Phone, Star, Video } from 'lucide-react';
-import { DoctorItem, HospitalItem, smartcareApi } from '../../lib/api';
+import { ArrowLeft, Building2, Clock, ExternalLink, Globe, MapPin, Phone, Sparkles, Star, Video } from 'lucide-react';
+import { DoctorItem, HospitalItem, ProviderEnrichmentResponse, smartcareApi } from '../../lib/api';
 import { AlertBanner, EmptyState } from '../../components/ui/UiPrimitives';
+import { AiWorkingIndicator } from '../../components/ui/WorkingStatus';
 
 function readCachedFacility(numId: number): HospitalItem | null {
   try {
@@ -27,6 +28,38 @@ export function ProviderDetailsPage() {
   const [loading, setLoading] = useState(!hospital);
   const [loadingDoctors, setLoadingDoctors] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [aiGuide, setAiGuide] = useState<ProviderEnrichmentResponse | null>(null);
+  const [enrichingAi, setEnrichingAi] = useState(false);
+  const [imgBroken, setImgBroken] = useState(false);
+
+  async function loadFacilityGuide(target: HospitalItem) {
+    setEnrichingAi(true);
+    try {
+      const res = await smartcareApi.enrichProviderWithAi({
+        name: target.name,
+        facilityType: target.facilityType,
+        address: target.address,
+        city: target.city,
+        specialties: target.specialties,
+        openingHours: target.openingHours,
+        website: target.website,
+        emergencyAvailable: target.emergencyAvailable,
+        osmTags: target.osmTags,
+      });
+      setAiGuide(res);
+    } catch {
+      setAiGuide(null);
+    } finally {
+      setEnrichingAi(false);
+    }
+  }
+
+  useEffect(() => {
+    if (hospital) {
+      setImgBroken(false);
+      void loadFacilityGuide(hospital);
+    }
+  }, [hospital?.id]);
 
   useEffect(() => {
     if (!id) {
@@ -138,7 +171,23 @@ export function ProviderDetailsPage() {
         Contact the hospital or clinic directly by phone to confirm specialist schedules, walk-in hours, and emergency intake availability before traveling.
       </AlertBanner>
 
-      <section className="sc-card p-6 sm:p-8 space-y-5">
+      <section className="sc-card overflow-hidden">
+        {hospital.imageUrl && !imgBroken && (
+          <div className="relative h-56 sm:h-72 w-full bg-slate-100">
+            <img
+              src={hospital.imageUrl}
+              alt={`${hospital.name} exterior or practice`}
+              onError={() => setImgBroken(true)}
+              className="h-full w-full object-cover"
+            />
+            {hospital.osmTags?.imageCredit && (
+              <span className="absolute bottom-3 right-3 rounded-lg bg-black/70 px-2.5 py-1 text-xs font-medium text-white">
+                Photo source: {hospital.osmTags.imageCredit}
+              </span>
+            )}
+          </div>
+        )}
+        <div className="p-6 sm:p-8 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--color-border)] pb-4">
           <div className="space-y-1">
             <span className="text-xs font-semibold uppercase tracking-wide text-[var(--color-primary)]">
@@ -172,7 +221,7 @@ export function ProviderDetailsPage() {
           </div>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 text-sm">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 text-sm">
           <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-1">
             <span className="text-xs font-semibold text-[var(--color-ink-muted)]">Direct Contact Phone</span>
             <p className="text-base font-medium text-[var(--color-navy)] font-mono-tabular flex items-center gap-2 m-0">
@@ -196,6 +245,36 @@ export function ProviderDetailsPage() {
               </a>
             </p>
           </div>
+          {(hospital.openingHours || hospital.website || hospital.osmTags?.wheelchair || hospital.osmTags?.operator) && (
+            <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-1.5 sm:col-span-2 lg:col-span-1">
+              <span className="text-xs font-semibold text-[var(--color-ink-muted)]">Directory Metadata</span>
+              {hospital.openingHours && (
+                <p className="text-xs text-[var(--color-navy)] flex items-center gap-1.5 m-0">
+                  <Clock className="h-3.5 w-3.5 text-[var(--color-primary)] shrink-0" aria-hidden="true" />
+                  <span>{hospital.openingHours}</span>
+                </p>
+              )}
+              {hospital.website && (
+                <p className="text-xs m-0">
+                  <a
+                    href={hospital.website.startsWith('http') ? hospital.website : `https://${hospital.website}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[var(--color-primary)] hover:underline break-all"
+                  >
+                    <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Official website</span>
+                  </a>
+                </p>
+              )}
+              {hospital.osmTags?.wheelchair && (
+                <p className="text-xs text-[var(--color-ink-muted)] m-0">Wheelchair access: {hospital.osmTags.wheelchair}</p>
+              )}
+              {hospital.osmTags?.operator && (
+                <p className="text-xs text-[var(--color-ink-muted)] m-0">Operator: {hospital.osmTags.operator}</p>
+              )}
+            </div>
+          )}
         </div>
 
         {specialties.length > 0 && (
@@ -210,6 +289,65 @@ export function ProviderDetailsPage() {
                   {s}
                 </span>
               ))}
+            </div>
+          </div>
+        )}
+        </div>
+      </section>
+
+      <section aria-labelledby="ai-facility-guide-heading" className="sc-card p-6 sm:p-8 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="ai-facility-guide-heading" className="text-lg font-semibold text-[var(--color-navy)] flex items-center gap-2 m-0">
+              <Sparkles className="h-4 w-4 text-[var(--color-primary)]" aria-hidden="true" />
+              <span>AI Facility &amp; Visit Preparation Guide</span>
+            </h2>
+            <p className="text-xs text-[var(--color-ink-muted)] m-0 mt-0.5">
+              Generated strictly from verified directory &amp; OpenStreetMap attributes ({aiGuide?.modelSource ?? 'analyzing...'}).
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={enrichingAi}
+            onClick={() => void loadFacilityGuide(hospital)}
+            className="sc-btn-secondary !min-h-[36px] text-xs"
+          >
+            {enrichingAi ? 'Analyzing...' : 'Refresh AI Guide'}
+          </button>
+        </div>
+
+        <AiWorkingIndicator
+          active={enrichingAi}
+          label="Extracting structured facility preparation guidance with Gemini AI..."
+          detail="Reviewing OpenStreetMap attributes, listed departments, and accessibility tags."
+          completedText={aiGuide ? aiGuide.overview : undefined}
+        />
+
+        {aiGuide && !enrichingAi && (
+          <div className="grid gap-4 md:grid-cols-2 text-sm">
+            <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-2">
+              <h3 className="text-sm font-semibold text-[var(--color-navy)] m-0">Listed Services &amp; Hours</h3>
+              <ul className="m-0 list-disc pl-4 space-y-1 text-xs text-[var(--color-ink)]">
+                {aiGuide.servicesSummary.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+              <p className="text-xs text-[var(--color-ink-muted)] m-0">{aiGuide.openingHoursSummary}</p>
+              <p className="text-xs text-[var(--color-ink-muted)] m-0">{aiGuide.accessibilityNote}</p>
+            </div>
+            <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-2">
+              <h3 className="text-sm font-semibold text-[var(--color-navy)] m-0">Before You Visit</h3>
+              <ul className="m-0 list-disc pl-4 space-y-1 text-xs text-[var(--color-ink)]">
+                {aiGuide.preparationChecklist.map((item, i) => (
+                  <li key={i}>{item}</li>
+                ))}
+              </ul>
+              <h4 className="text-xs font-semibold text-[var(--color-navy)] m-0 pt-1">Questions for Desk Call</h4>
+              <ul className="m-0 list-disc pl-4 space-y-1 text-xs text-[var(--color-ink-muted)]">
+                {aiGuide.questionsForDesk.map((q, i) => (
+                  <li key={i}>{q}</li>
+                ))}
+              </ul>
             </div>
           </div>
         )}

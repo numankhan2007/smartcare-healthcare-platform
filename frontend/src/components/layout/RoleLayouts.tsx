@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { SmartCareLogoMark } from '../Illustrations';
+import { NotificationBell } from '../ui/NotificationBell';
 import { SiteFooter } from './SiteFooter';
 
 interface NavEntry {
@@ -70,7 +71,7 @@ function PortalShell({ portalLabel, navItems, mobileTabs, announcement, children
             </Link>
           </div>
 
-          <div className="flex flex-1 items-center justify-end gap-3 lg:px-6">
+          <div className="flex flex-1 items-center justify-end gap-2.5 lg:px-6">
             {user && (
               <div className="hidden sm:flex items-center gap-2 text-sm text-[var(--color-ink)]">
                 <span className="font-medium">{user.fullName}</span>
@@ -79,6 +80,8 @@ function PortalShell({ portalLabel, navItems, mobileTabs, announcement, children
                 </span>
               </div>
             )}
+
+            <NotificationBell />
 
             <button
               type="button"

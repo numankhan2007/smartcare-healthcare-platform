@@ -4,6 +4,8 @@ import { DietSummary, MealLog, PatientMedicalProfile, smartcareApi } from '../li
 import { useAuth } from '../context/AuthContext';
 import { estimateCalorieTargetFromProfile } from '../lib/storage';
 import { AlertBanner, ClinicalDisclaimer } from '../components/ui/UiPrimitives';
+import { CustomChipAdder } from '../components/ui/CustomChipAdder';
+import { AiWorkingIndicator } from '../components/ui/WorkingStatus';
 
 const MEAL_TYPES = ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK'] as const;
 
@@ -49,6 +51,7 @@ export function DietPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
 
   const [mealType, setMealType] = useState<(typeof MEAL_TYPES)[number]>('BREAKFAST');
   const [foodItems, setFoodItems] = useState('');
+  const [customMealPresets, setCustomMealPresets] = useState<Record<string, { label: string; items: string }[]>>({});
   const [customCalories, setCustomCalories] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [preview, setPreview] = useState<{
@@ -315,7 +318,7 @@ export function DietPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
               Quick-fill {mealType.toLowerCase()} presets:
             </span>
             <div className="flex flex-wrap gap-2">
-              {MEAL_CATEGORY_PRESETS[mealType].map((preset) => (
+              {[...MEAL_CATEGORY_PRESETS[mealType], ...(customMealPresets[mealType] || [])].map((preset) => (
                 <button
                   key={preset.label}
                   type="button"
@@ -325,6 +328,23 @@ export function DietPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
                   + {preset.label}
                 </button>
               ))}
+              <CustomChipAdder
+                buttonLabel="Add your own"
+                inputLabel={`Add custom ${mealType.toLowerCase()} preset`}
+                placeholder="e.g., 2 besan chilla with mint chutney"
+                existingValues={[
+                  ...MEAL_CATEGORY_PRESETS[mealType].map((p) => p.label),
+                  ...(customMealPresets[mealType] || []).map((p) => p.label),
+                ]}
+                onAdd={(val) => {
+                  const newPreset = { label: val, items: val };
+                  setCustomMealPresets((prev) => ({
+                    ...prev,
+                    [mealType]: [...(prev[mealType] || []), newPreset],
+                  }));
+                  setFoodItems(val);
+                }}
+              />
             </div>
           </div>
 
@@ -376,6 +396,14 @@ export function DietPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
           </div>
 
           {error && <AlertBanner tone="danger" role="alert">{error}</AlertBanner>}
+
+          {submitting && (
+            <AiWorkingIndicator
+              active
+              label="Estimating meal nutrition & checking allergy risks..."
+              detail="Calculating calorie breakdown and macro balance."
+            />
+          )}
 
           <button type="submit" disabled={submitting} className="sc-btn-primary w-full inline-flex items-center justify-center gap-2 text-sm disabled:opacity-60">
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -446,6 +474,12 @@ export function DietPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
                   {coaching ? 'Analyzing today...' : coachResult ? 'Refresh AI Advice' : 'Ask AI Nutrition Coach'}
                 </button>
               </div>
+              <AiWorkingIndicator
+                active={coaching}
+                label="Generating daily nutrition balance insight..."
+                detail="Reviewing today's meals relative to your target calories and allergies."
+                completedText={coachResult ? coachResult.summary : undefined}
+              />
               {coachResult && (
                 <div className="rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] p-3 text-xs space-y-1.5">
                   <p className="m-0 text-[var(--color-navy)]">{coachResult.summary}</p>

@@ -3,6 +3,7 @@ import { Save } from 'lucide-react';
 import { PatientMedicalProfile, smartcareApi } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { AlertBanner, ClinicalDisclaimer } from '../components/ui/UiPrimitives';
+import { CustomChipAdder } from '../components/ui/CustomChipAdder';
 
 const GENDER_OPTIONS = ['Female', 'Male', 'Non-binary', 'Prefer not to say'];
 const BLOOD_GROUPS = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
@@ -105,6 +106,9 @@ export function ProfilePage({ onAnnounce }: { onAnnounce: (msg: string) => void 
             bloodGroup: updated.bloodGroup ?? '',
             allergies: updated.allergies ?? '',
             emergencyNotes: updated.emergencyNotes ?? '',
+            age: updated.age ?? null,
+            gender: updated.gender ?? '',
+            chronicConditions: updated.chronicConditions ?? '',
           },
           token
         )
@@ -234,6 +238,13 @@ export function ProfilePage({ onAnnounce }: { onAnnounce: (msg: string) => void 
                   + {tag}
                 </button>
               ))}
+              <CustomChipAdder
+                buttonLabel="Add your own"
+                inputLabel="Add custom allergy"
+                placeholder="e.g., Latex, Ibuprofen, Soy"
+                existingValues={COMMON_ALLERGIES}
+                onAdd={(val) => setProfile({ ...profile, allergies: appendUniqueTag(profile.allergies ?? '', val) })}
+              />
             </div>
             <textarea
               id="prof-allergies"
@@ -263,6 +274,15 @@ export function ProfilePage({ onAnnounce }: { onAnnounce: (msg: string) => void 
                   + {tag}
                 </button>
               ))}
+              <CustomChipAdder
+                buttonLabel="Add your own"
+                inputLabel="Add custom medical condition or medication"
+                placeholder="e.g., PCOS, Metformin 500mg"
+                existingValues={COMMON_CONDITIONS}
+                onAdd={(val) =>
+                  setProfile({ ...profile, chronicConditions: appendUniqueTag(profile.chronicConditions ?? '', val) })
+                }
+              />
             </div>
             <textarea
               id="prof-chronic"

@@ -1,9 +1,25 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, BellRing, Check, HeartHandshake, ShieldCheck, Sparkles, UserPlus, Users, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  BellRing,
+  Check,
+  ExternalLink,
+  HeartHandshake,
+  Mail,
+  Phone,
+  ShieldCheck,
+  Sparkles,
+  UserCheck,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
 import { CaretakerBriefResponse, ConnectedPatientSummary, PortalInvitation, smartcareApi } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
+import { useNotifications } from '../../context/NotificationContext';
 import { AlertBanner, ClinicalDisclaimer, EmptyState, StatusBadge } from '../../components/ui/UiPrimitives';
+import { AiWorkingIndicator } from '../../components/ui/WorkingStatus';
 import { SettingsPage } from '../patient/SettingsPage';
 
 export function CaretakerDashboardPage() {
@@ -45,13 +61,23 @@ export function CaretakerDashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl sm:text-3xl font-semibold text-[var(--color-navy)] m-0">
-          Caretaker Workspace
-        </h1>
-        <p className="text-sm text-[var(--color-ink-muted)] m-0">
-          Welcome, <strong>{user?.fullName}</strong>. Monitor consented patient summaries, active check-ins, and new invitations.
-        </p>
+      <div className="sc-card p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
+            <UserCheck className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div className="space-y-0.5">
+            <h1 className="text-2xl sm:text-3xl font-semibold text-[var(--color-navy)] m-0">
+              Caretaker Workspace
+            </h1>
+            <p className="text-sm text-[var(--color-ink-muted)] m-0">
+              Signed in as <strong>{user?.fullName}</strong> ({user?.email}) &middot; Authorized Caretaker Account
+            </p>
+          </div>
+        </div>
+        <Link to="/caretaker/settings" className="sc-btn-secondary !min-h-[40px] self-start text-xs">
+          Edit Caretaker Profile &amp; Alerts
+        </Link>
       </div>
 
       {error && <AlertBanner tone="warning" role="alert">{error}</AlertBanner>}
@@ -98,12 +124,21 @@ export function CaretakerDashboardPage() {
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
             {patients.map((pt) => (
-              <article key={pt.connectionId} className="sc-card p-5 space-y-3">
+              <article key={pt.connectionId} className="sc-card p-5 space-y-3.5">
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-base font-semibold text-[var(--color-navy)] m-0">{pt.patientName}</h3>
-                    <p className="text-xs text-[var(--color-ink-muted)] m-0 mt-0.5">
+                  <div className="space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-semibold text-[var(--color-navy)] m-0">{pt.patientName}</h3>
+                      {pt.primaryContact && (
+                        <span className="rounded-full bg-[var(--color-primary-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--color-primary)]">
+                          Primary Caretaker
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[var(--color-ink-muted)] m-0">
                       {pt.relationship} &middot; {pt.patientEmail}
+                      {pt.age != null ? ` · ${pt.age} yrs` : ''}
+                      {pt.gender && pt.gender !== 'Not specified' ? ` (${pt.gender})` : ''}
                     </p>
                   </div>
                   <StatusBadge
@@ -112,23 +147,49 @@ export function CaretakerDashboardPage() {
                   />
                 </div>
 
-                <dl className="m-0 grid grid-cols-2 gap-2 text-xs rounded-lg bg-[var(--color-bg)] p-3 border border-[var(--color-border)]">
+                <dl className="m-0 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs rounded-xl bg-[var(--color-bg)] p-3.5 border border-[var(--color-border)]">
                   <div>
-                    <dt className="text-[var(--color-ink-muted)]">Blood Group</dt>
-                    <dd className="m-0 font-semibold text-[var(--color-navy)]">{pt.bloodGroup}</dd>
+                    <dt className="text-[var(--color-ink-muted)]">Patient Phone</dt>
+                    <dd className="m-0 mt-0.5 font-semibold text-[var(--color-navy)]">
+                      {pt.patientPhone && pt.patientPhone !== 'Not shared' ? (
+                        <a href={`tel:${pt.patientPhone}`} className="inline-flex items-center gap-1 text-[var(--color-navy)] hover:text-[var(--color-primary)]">
+                          <Phone className="h-3.5 w-3.5 text-[var(--color-primary)]" aria-hidden="true" />
+                          <span className="font-mono-tabular">{pt.patientPhone}</span>
+                        </a>
+                      ) : (
+                        'Not shared'
+                      )}
+                    </dd>
                   </div>
                   <div>
-                    <dt className="text-[var(--color-ink-muted)]">Recent Specialist</dt>
-                    <dd className="m-0 font-semibold text-[var(--color-navy)]">{pt.latestSpecialist}</dd>
+                    <dt className="text-[var(--color-ink-muted)]">Blood Group &amp; Recent Specialist</dt>
+                    <dd className="m-0 mt-0.5 font-semibold text-[var(--color-navy)]">
+                      {pt.bloodGroup} · {pt.latestSpecialist}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--color-ink-muted)]">Known Allergies</dt>
+                    <dd className="m-0 mt-0.5 font-medium text-[var(--color-navy)]">{pt.allergies}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--color-ink-muted)]">Chronic Conditions</dt>
+                    <dd className="m-0 mt-0.5 font-medium text-[var(--color-navy)]">{pt.chronicConditions || 'None recorded'}</dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-[var(--color-ink-muted)]">Emergency &amp; Safeguarding Notes</dt>
+                    <dd className="m-0 mt-0.5 text-[var(--color-ink)]">
+                      {pt.emergencyNotes}
+                      {pt.safeguardingNotes ? ` (${pt.safeguardingNotes})` : ''}
+                    </dd>
                   </div>
                 </dl>
 
-                <div className="flex items-center justify-between pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <div className="flex flex-wrap gap-1.5">
                     {pt.permissions.map((perm) => (
                       <span
                         key={perm}
-                        className="rounded-full bg-[var(--color-primary-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-navy)]"
+                        className="rounded-full bg-[var(--color-primary-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--color-navy)]"
                       >
                         {perm.replace('_', ' ')}
                       </span>
@@ -136,7 +197,7 @@ export function CaretakerDashboardPage() {
                   </div>
                   <Link
                     to={`/caretaker/patients/${pt.connectionId}`}
-                    className="sc-btn-secondary inline-flex items-center text-xs"
+                    className="sc-btn-secondary !min-h-[38px] inline-flex items-center text-xs"
                   >
                     View Summary
                   </Link>
@@ -290,6 +351,12 @@ export function CaretakerPatientViewPage() {
 
         {briefError && <AlertBanner tone="warning" role="alert">{briefError}</AlertBanner>}
 
+        <AiWorkingIndicator
+          active={briefLoading}
+          label="Summarizing shared patient details and emergency context..."
+          detail="Preparing concise daily check-in guidance from consented summary fields."
+        />
+
         {brief && (
           <section className="rounded-xl border border-[var(--color-primary-border)] bg-[var(--color-primary-soft)]/45 p-4 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -317,26 +384,82 @@ export function CaretakerPatientViewPage() {
             {patient.activeSos.map((sos, idx) => (
               <AlertBanner key={idx} tone="danger" title="Immediate Check-In Requested">
                 <p className="m-0">{sos.message || 'Check-in requested'}</p>
-                {sos.locationLabel && <p className="m-0 mt-1 text-xs">Location note: {sos.locationLabel}</p>}
+                <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs">
+                  {sos.locationLabel && <span>Location: {sos.locationLabel}</span>}
+                  {sos.latitude != null && sos.longitude != null && (
+                    <a
+                      href={`https://www.openstreetmap.org/?mlat=${sos.latitude}&mlon=${sos.longitude}#map=16/${sos.latitude}/${sos.longitude}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold underline"
+                    >
+                      <span>Open Map Pin</span>
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                  )}
+                </div>
               </AlertBanner>
             ))}
           </div>
         )}
 
-        <dl className="m-0 grid gap-4 sm:grid-cols-2 text-sm">
+        <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="text-[var(--color-navy)] flex items-center gap-1.5">
+              <ShieldCheck className="h-4 w-4 text-[var(--color-primary)]" aria-hidden="true" />
+              <span>Your Caretaker Connection &amp; Consent Scope</span>
+            </strong>
+            <div className="flex flex-wrap gap-1.5">
+              <StatusBadge
+                tone={patient.permissions.includes('HEALTH_SUMMARY') ? 'success' : 'neutral'}
+                label={patient.permissions.includes('HEALTH_SUMMARY') ? 'Health Summary: Permitted' : 'Health Summary: Restricted'}
+              />
+              <StatusBadge
+                tone={patient.permissions.includes('SOS_ALERTS') ? 'success' : 'neutral'}
+                label={patient.permissions.includes('SOS_ALERTS') ? 'SOS Alerts: Permitted' : 'SOS Alerts: Restricted'}
+              />
+            </div>
+          </div>
+          <p className="m-0 text-[var(--color-ink-muted)]">
+            Assigned Caretaker: <strong className="text-[var(--color-navy)]">{patient.caretakerName || 'Verified Caretaker'}</strong>
+            {patient.caretakerPhone ? ` · Phone: ${patient.caretakerPhone}` : ''}
+            {patient.caretakerEmail ? ` · ${patient.caretakerEmail}` : ''}
+            {patient.safeguardingNotes ? ` · Instruction: ${patient.safeguardingNotes}` : ''}
+          </p>
+        </div>
+
+        <dl className="m-0 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 text-sm">
+          <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-1">
+            <dt className="text-xs font-medium text-[var(--color-ink-muted)]">Patient Contact &amp; Age</dt>
+            <dd className="m-0 font-semibold text-[var(--color-navy)]">
+              {patient.patientPhone && patient.patientPhone !== 'Not shared' ? (
+                <a href={`tel:${patient.patientPhone}`} className="inline-flex items-center gap-1 text-[var(--color-primary)] hover:underline">
+                  <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="font-mono-tabular">{patient.patientPhone}</span>
+                </a>
+              ) : (
+                'Not shared'
+              )}
+              {patient.age != null ? ` · ${patient.age} yrs` : ''}
+            </dd>
+          </div>
           <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-1">
             <dt className="text-xs font-medium text-[var(--color-ink-muted)]">Blood Group</dt>
             <dd className="m-0 font-semibold text-[var(--color-navy)]">{patient.bloodGroup}</dd>
           </div>
-          <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-1">
+          <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-1 sm:col-span-2 lg:col-span-1">
             <dt className="text-xs font-medium text-[var(--color-ink-muted)]">Latest Recommended Specialist</dt>
             <dd className="m-0 font-semibold text-[var(--color-navy)]">{patient.latestSpecialist}</dd>
           </div>
-          <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-1 sm:col-span-2">
+          <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-1 sm:col-span-2 lg:col-span-1">
             <dt className="text-xs font-medium text-[var(--color-ink-muted)]">Shared Allergies</dt>
             <dd className="m-0 text-[var(--color-navy)]">{patient.allergies}</dd>
           </div>
           <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-1 sm:col-span-2">
+            <dt className="text-xs font-medium text-[var(--color-ink-muted)]">Chronic Conditions</dt>
+            <dd className="m-0 text-[var(--color-navy)]">{patient.chronicConditions || 'None recorded'}</dd>
+          </div>
+          <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-1 sm:col-span-2 lg:col-span-3">
             <dt className="text-xs font-medium text-[var(--color-ink-muted)]">Emergency Caregiver Notes</dt>
             <dd className="m-0 text-[var(--color-navy)]">{patient.emergencyNotes}</dd>
           </div>
@@ -350,6 +473,7 @@ export function CaretakerPatientViewPage() {
 
 export function CaretakerInvitationsPage() {
   const { token } = useAuth();
+  const { refreshNotifications } = useNotifications();
   const [invitations, setInvitations] = useState<PortalInvitation[]>([]);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -380,6 +504,7 @@ export function CaretakerInvitationsPage() {
       const updated = await smartcareApi.respondPortalInvitation(invId, status, token);
       setInvitations((prev) => prev.map((i) => (i.id === invId ? updated : i)));
       setFeedback(status === 'ACCEPTED' ? 'Invitation accepted. Patient care summary is now unlocked.' : 'Invitation declined.');
+      void refreshNotifications();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update invitation status.');
     } finally {
@@ -423,9 +548,27 @@ export function CaretakerInvitationsPage() {
                     label={inv.status}
                   />
                 </div>
-                <p className="text-xs text-[var(--color-ink-muted)] m-0">
-                  {inv.patientEmail} &middot; Relationship: {inv.relationship}
+                <p className="text-xs text-[var(--color-ink-muted)] m-0 flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1">
+                    <Mail className="h-3 w-3 text-[var(--color-primary)]" aria-hidden="true" />
+                    {inv.patientEmail}
+                  </span>
+                  <span>&middot; Relationship: {inv.relationship}</span>
+                  {inv.caretakerPhone && <span>&middot; Your Phone: {inv.caretakerPhone}</span>}
                 </p>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {inv.permissions.map((perm) => (
+                    <span
+                      key={perm}
+                      className="rounded-full border border-[var(--color-primary-border)] bg-[var(--color-primary-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-navy)]"
+                    >
+                      Includes: {perm.replace('_', ' ')}
+                    </span>
+                  ))}
+                </div>
+                {inv.safeguardingNotes && (
+                  <p className="text-xs text-[var(--color-ink)] m-0 pt-0.5">Instruction: {inv.safeguardingNotes}</p>
+                )}
               </div>
 
               {inv.status === 'PENDING' && (

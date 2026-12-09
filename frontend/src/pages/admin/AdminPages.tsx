@@ -8,6 +8,7 @@ import {
   Download,
   FileSpreadsheet,
   HeartHandshake,
+  ImagePlus,
   Plus,
   Printer,
   Search,
@@ -33,6 +34,7 @@ import {
 } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { AlertBanner, ConfirmDialog, EmptyState, StatusBadge } from '../../components/ui/UiPrimitives';
+import { CustomChipAdder } from '../../components/ui/CustomChipAdder';
 
 const MODULE_LABELS: Record<string, string> = {
   'user-service': 'Accounts & Identity',
@@ -899,11 +901,30 @@ export function AdminProvidersPage() {
   const [city, setCity] = useState('');
   const [address, setAddress] = useState('');
   const [phone, setPhone] = useState('');
+  const [website, setWebsite] = useState('');
+  const [openingHours, setOpeningHours] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [specialtiesText, setSpecialtiesText] = useState('General Physician, Cardiologist');
   const [emergencyAvailable, setEmergencyAvailable] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  async function handleFacilityPhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !token) return;
+    setUploadingPhoto(true);
+    setError(null);
+    try {
+      const uploaded = await smartcareApi.uploadPortalMedia(file, token);
+      setImageUrl(uploaded.url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to upload facility photograph.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  }
 
   useEffect(() => {
     Promise.all([
@@ -951,6 +972,9 @@ export function AdminProvidersPage() {
           latitude: lat,
           longitude: lng,
           phone: phone.trim(),
+          website: website.trim(),
+          openingHours: openingHours.trim(),
+          imageUrl: imageUrl.trim(),
           specialties: specialtiesText
             .split(',')
             .map((s) => s.trim())
@@ -964,6 +988,9 @@ export function AdminProvidersPage() {
       setCity('');
       setAddress('');
       setPhone('');
+      setWebsite('');
+      setOpeningHours('');
+      setImageUrl('');
       setSavedMsg(
         geoMatched
           ? `Added verified facility "${added.name}". It is now searchable in Find Care.`
@@ -1054,6 +1081,68 @@ export function AdminProvidersPage() {
               Specialties (comma-separated)
             </label>
             <input id="prov-spec" value={specialtiesText} onChange={(e) => setSpecialtiesText(e.target.value)} className="sc-input text-sm" />
+            <CustomChipAdder
+              buttonLabel="Add your own specialty"
+              inputLabel="Custom specialty or department"
+              placeholder="e.g., Pediatrics, Dialysis"
+              existingValues={specialtiesText.split(',').map((s) => s.trim()).filter(Boolean)}
+              onAdd={(val) =>
+                setSpecialtiesText((prev) => (prev.trim() ? `${prev.trim()}, ${val}` : val))
+              }
+            />
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="space-y-1">
+            <label htmlFor="prov-hours" className="block text-xs font-medium text-[var(--color-navy)]">
+              Opening Hours (optional)
+            </label>
+            <input
+              id="prov-hours"
+              value={openingHours}
+              onChange={(e) => setOpeningHours(e.target.value)}
+              placeholder="e.g., 24/7 or Mon-Sat 08:00-20:00"
+              className="sc-input text-sm"
+            />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="prov-web" className="block text-xs font-medium text-[var(--color-navy)]">
+              Official Website (optional)
+            </label>
+            <input
+              id="prov-web"
+              value={website}
+              onChange={(e) => setWebsite(e.target.value)}
+              placeholder="https://hospital-example.org"
+              className="sc-input text-sm"
+            />
+          </div>
+          <div className="space-y-1">
+            <span className="block text-xs font-medium text-[var(--color-navy)]">Facility Photo (PNG, JPG, WEBP)</span>
+            <div className="flex items-center gap-2.5">
+              {imageUrl && (
+                <img
+                  src={imageUrl}
+                  alt="Uploaded facility preview"
+                  className="h-10 w-14 rounded border border-[var(--color-border)] object-cover"
+                />
+              )}
+              <label
+                htmlFor="prov-photo-upload"
+                className="sc-btn-secondary !min-h-[38px] cursor-pointer inline-flex items-center gap-1.5 text-xs"
+              >
+                <ImagePlus className="h-4 w-4 text-[var(--color-primary)]" aria-hidden="true" />
+                <span>{uploadingPhoto ? 'Uploading...' : imageUrl ? 'Change Photo' : 'Upload Photo'}</span>
+              </label>
+              <input
+                id="prov-photo-upload"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(e) => void handleFacilityPhotoUpload(e)}
+                className="sr-only"
+              />
+            </div>
           </div>
         </div>
 
@@ -1077,7 +1166,11 @@ export function AdminProvidersPage() {
 
       <div className="grid gap-4 sm:grid-cols-2">
         {customProviders.map((h) => (
-          <article key={h.id} className="sc-card p-5 space-y-2 border-[var(--color-primary-border)]">
+          <article key={h.id} className="sc-card overflow-hidden border-[var(--color-primary-border)]">
+            {h.imageUrl && (
+              <img src={h.imageUrl} alt={`${h.name} facility photo`} className="h-32 w-full object-cover bg-slate-100" />
+            )}
+            <div className="p-5 space-y-2">
             <div className="flex items-start justify-between gap-2">
               <h2 className="text-base font-semibold text-[var(--color-navy)] m-0">{h.name}</h2>
               <div className="flex items-center gap-2">
@@ -1098,6 +1191,7 @@ export function AdminProvidersPage() {
               {h.address}, {h.city} &middot; {h.phone}
             </p>
             <p className="text-xs text-[var(--color-ink)] m-0">Specialties: {h.specialties.join(', ')}</p>
+            </div>
           </article>
         ))}
 
