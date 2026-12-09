@@ -1,24 +1,15 @@
 import React, { useState } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { SmartCareLogoMark } from '../Illustrations';
 import { SiteFooter } from './SiteFooter';
 import { getDefaultPortalRoute } from '../guards/RoleGuard';
 
-const PUBLIC_NAV = [
-  { to: '/', label: 'Home' },
-  { to: '/find-care', label: 'Find Care' },
-  { to: '/symptom-check', label: 'Symptom Check' },
-  { to: '/reports', label: 'Lab Reports' },
-  { to: '/about', label: 'About' },
-  { to: '/help', label: 'Help & Support' },
-];
-
 export function PublicLayout({
   children,
   announcement,
-  variant = 'app',
+  variant: _variant = 'app',
 }: {
   children: React.ReactNode;
   announcement: string;
@@ -44,27 +35,7 @@ export function PublicLayout({
             <span className="text-lg font-semibold tracking-tight text-[var(--color-navy)]">SmartCare</span>
           </Link>
 
-          {variant === 'app' && (
-            <nav aria-label="Application navigation" className="hidden lg:flex items-center gap-1 overflow-x-auto">
-              {PUBLIC_NAV.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  className={({ isActive }) =>
-                    `whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-                      isActive
-                        ? 'bg-[var(--color-primary-soft)] text-[var(--color-navy)]'
-                        : 'text-[var(--color-ink-muted)] hover:bg-[var(--color-primary-soft)]/50 hover:text-[var(--color-navy)]'
-                    }`
-                  }
-                >
-                  {item.label}
-                </NavLink>
-              ))}
-            </nav>
-          )}
-
-          <div className={`hidden ${variant === 'app' ? 'lg:flex' : 'md:flex'} shrink-0 items-center gap-2.5`}>
+          <div className="hidden md:flex shrink-0 items-center gap-2.5">
             {user ? (
               <>
                 <Link to={getDefaultPortalRoute(user.role)} className="sc-btn-primary inline-flex items-center text-sm">
@@ -91,7 +62,7 @@ export function PublicLayout({
 
           <button
             type="button"
-            className={`${variant === 'app' ? 'lg:hidden' : 'md:hidden'} inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[var(--color-border)] bg-white text-[var(--color-navy)]`}
+            className="md:hidden inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[var(--color-border)] bg-white text-[var(--color-navy)]"
             aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={mobileOpen}
             onClick={() => setMobileOpen((o) => !o)}
@@ -101,21 +72,9 @@ export function PublicLayout({
         </div>
 
         {mobileOpen && (
-          <nav aria-label="Mobile menu" className={`border-t border-[var(--color-border)] bg-white px-4 py-3 ${variant === 'app' ? 'lg:hidden' : 'md:hidden'}`}>
+          <nav aria-label="Mobile menu" className="border-t border-[var(--color-border)] bg-white px-4 py-3 md:hidden">
             <ul className="m-0 list-none space-y-1 p-0">
-              {variant === 'app' &&
-                PUBLIC_NAV.map((item) => (
-                  <li key={item.to}>
-                    <Link
-                      to={item.to}
-                      onClick={() => setMobileOpen(false)}
-                      className="flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-primary-soft)]"
-                    >
-                      {item.label}
-                    </Link>
-                  </li>
-                ))}
-              <li className="pt-2 border-t border-[var(--color-border)] flex flex-col gap-2">
+              <li className="flex flex-col gap-2">
                 {user ? (
                   <>
                     <Link

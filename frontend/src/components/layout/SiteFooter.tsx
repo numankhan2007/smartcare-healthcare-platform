@@ -1,6 +1,9 @@
 import { Link } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 
 export function SiteFooter() {
+  const { user } = useAuth();
+
   return (
     <footer className="border-t border-[var(--color-border)] bg-white py-8 text-sm text-[var(--color-ink-muted)]">
       <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-8 space-y-6">
@@ -13,15 +16,22 @@ export function SiteFooter() {
           </div>
 
           <nav aria-label="Footer navigation" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-8 gap-y-2.5 text-sm">
-            <Link to="/about" className="text-[var(--color-ink-muted)] hover:text-[var(--color-primary)]">
-              About SmartCare
-            </Link>
-            <Link to="/about#how-it-works" className="text-[var(--color-ink-muted)] hover:text-[var(--color-primary)]">
-              How It Works
-            </Link>
-            <Link to="/help" className="text-[var(--color-ink-muted)] hover:text-[var(--color-primary)]">
-              Help &amp; Support
-            </Link>
+            {user && (
+              <>
+                <Link to="/about" className="text-[var(--color-ink-muted)] hover:text-[var(--color-primary)]">
+                  About SmartCare
+                </Link>
+                <Link to="/about#how-it-works" className="text-[var(--color-ink-muted)] hover:text-[var(--color-primary)]">
+                  How It Works
+                </Link>
+                <Link to="/help" className="text-[var(--color-ink-muted)] hover:text-[var(--color-primary)]">
+                  Help &amp; Support
+                </Link>
+                <Link to="/help#accessibility" className="text-[var(--color-ink-muted)] hover:text-[var(--color-primary)]">
+                  Accessibility Info
+                </Link>
+              </>
+            )}
             <Link to="/terms" className="text-[var(--color-ink-muted)] hover:text-[var(--color-primary)]">
               Terms and Conditions
             </Link>
@@ -30,9 +40,6 @@ export function SiteFooter() {
             </Link>
             <Link to="/medical-disclaimer" className="text-[var(--color-ink-muted)] hover:text-[var(--color-primary)]">
               Medical Disclaimer
-            </Link>
-            <Link to="/help#accessibility" className="text-[var(--color-ink-muted)] hover:text-[var(--color-primary)]">
-              Accessibility Info
             </Link>
           </nav>
         </div>

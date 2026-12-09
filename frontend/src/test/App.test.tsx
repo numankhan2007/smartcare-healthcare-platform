@@ -342,7 +342,7 @@ describe('SmartCare Healthcare Platform UI & Journeys', () => {
     );
   });
 
-  it('renders dedicated minimal Landing page with portal CTA and bottom footer navigation links', () => {
+  it('renders dedicated minimal Landing page with portal CTA and no unauthenticated top navbar page redirections', () => {
     render(
       <AuthProvider>
         <MemoryRouter initialEntries={['/']}>
@@ -356,14 +356,30 @@ describe('SmartCare Healthcare Platform UI & Journeys', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /open smartcare portal/i })).toHaveAttribute('href', '/login');
     expect(screen.getByRole('link', { name: /create account/i })).toHaveAttribute('href', '/register');
-    expect(screen.getByRole('link', { name: /about smartcare/i })).toHaveAttribute('href', '/about');
-    expect(screen.getByRole('link', { name: /how it works/i })).toHaveAttribute('href', '/about#how-it-works');
-    expect(screen.getByRole('link', { name: /help & support/i })).toHaveAttribute('href', '/help');
+    expect(screen.queryByRole('link', { name: /^find care$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^symptom check$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^lab reports$/i })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /terms and conditions/i })).toHaveAttribute('href', '/terms');
     expect(screen.getByRole('link', { name: /medical disclaimer/i })).toHaveAttribute('href', '/medical-disclaimer');
   });
 
-  it('renders public Find Care search with Live Location (non-Bengaluru default), category chips, and OpenStreetMap', async () => {
+  it('requires login before opening Find Care and renders Find Care when signed in', async () => {
+    const guestRender = render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/find-care']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AuthProvider>
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: /sign in to smartcare/i })).toBeInTheDocument();
+    guestRender.unmount();
+
+    window.localStorage.setItem('smartcare_access_token', 'fake-patient-jwt');
+    window.localStorage.setItem(
+      'smartcare_user',
+      JSON.stringify({ id: 1, fullName: 'Arun Patient', email: 'arun@smartcare.health', role: 'PATIENT' })
+    );
+
     render(
       <AuthProvider>
         <MemoryRouter initialEntries={['/find-care']}>
@@ -372,9 +388,7 @@ describe('SmartCare Healthcare Platform UI & Journeys', () => {
       </AuthProvider>
     );
 
-    expect(screen.getByRole('heading', { level: 1, name: /find hospitals & specialists near you/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /^find care$/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /^symptom check$/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /find hospitals & specialists near you/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /use live location|detecting location/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /24\/7 emergency/i })).toBeInTheDocument();
     const regionMatches = await screen.findAllByText(/mumbai, maharashtra/i);
@@ -384,7 +398,13 @@ describe('SmartCare Healthcare Platform UI & Journeys', () => {
     expect(screen.queryByRole('button', { name: /proximity radar/i })).not.toBeInTheDocument();
   });
 
-  it('enforces multi-step validation and urgent escalation banner on guided Symptom Check', () => {
+  it('enforces multi-step validation and urgent escalation banner on guided Symptom Check when signed in', async () => {
+    window.localStorage.setItem('smartcare_access_token', 'fake-patient-jwt');
+    window.localStorage.setItem(
+      'smartcare_user',
+      JSON.stringify({ id: 1, fullName: 'Arun Patient', email: 'arun@smartcare.health', role: 'PATIENT' })
+    );
+
     render(
       <AuthProvider>
         <MemoryRouter initialEntries={['/symptom-check']}>
@@ -393,7 +413,7 @@ describe('SmartCare Healthcare Platform UI & Journeys', () => {
       </AuthProvider>
     );
 
-    expect(screen.getByRole('heading', { level: 1, name: /symptom assessment/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /symptom assessment/i })).toBeInTheDocument();
 
     // Prevent empty step advancement
     fireEvent.click(screen.getByRole('button', { name: /continue/i }));
@@ -412,8 +432,14 @@ describe('SmartCare Healthcare Platform UI & Journeys', () => {
     expect(screen.getByRole('heading', { level: 2, name: /symptom details/i })).toBeInTheDocument();
   });
 
-  it('supports lab report sample loading and password visibility toggles on login', () => {
-    render(
+  it('supports lab report sample loading when authenticated and password visibility toggles on login', async () => {
+    window.localStorage.setItem('smartcare_access_token', 'fake-patient-jwt');
+    window.localStorage.setItem(
+      'smartcare_user',
+      JSON.stringify({ id: 1, fullName: 'Arun Patient', email: 'arun@smartcare.health', role: 'PATIENT' })
+    );
+
+    const reportsView = render(
       <AuthProvider>
         <MemoryRouter initialEntries={['/reports']}>
           <AppRoutes />
@@ -421,11 +447,19 @@ describe('SmartCare Healthcare Platform UI & Journeys', () => {
       </AuthProvider>
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /load sample cbc & lipid report/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /load sample cbc & lipid report/i }));
     const textarea = screen.getByLabelText(/or paste lab report text/i) as HTMLTextAreaElement;
     expect(textarea.value).toContain('Hemoglobin');
+    reportsView.unmount();
 
-    fireEvent.click(screen.getByRole('link', { name: /sign in/i }));
+    window.localStorage.clear();
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/login']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AuthProvider>
+    );
     const pwdInput = screen.getByLabelText(/^password/i) as HTMLInputElement;
     expect(pwdInput.type).toBe('password');
     fireEvent.click(screen.getByRole('button', { name: /show password/i }));
@@ -594,7 +628,13 @@ describe('SmartCare Healthcare Platform UI & Journeys', () => {
     expect(screen.getByRole('button', { name: /export csv/i })).toBeInTheDocument();
   });
 
-  it('allows typing full multi-char text in Symptom Details without freezing', () => {
+  it('allows typing full multi-char text in Symptom Details without freezing', async () => {
+    window.localStorage.setItem('smartcare_access_token', 'fake-patient-jwt');
+    window.localStorage.setItem(
+      'smartcare_user',
+      JSON.stringify({ id: 1, fullName: 'Arun Patient', email: 'arun@smartcare.health', role: 'PATIENT' })
+    );
+
     render(
       <AuthProvider>
         <MemoryRouter initialEntries={['/symptom-check']}>
@@ -603,7 +643,7 @@ describe('SmartCare Healthcare Platform UI & Journeys', () => {
       </AuthProvider>
     );
 
-    const mainInput = screen.getByLabelText(/main symptom or concern/i) as HTMLInputElement;
+    const mainInput = (await screen.findByLabelText(/main symptom or concern/i)) as HTMLInputElement;
     fireEvent.change(mainInput, { target: { value: 'Persistent sore throat' } });
     fireEvent.click(screen.getByRole('button', { name: /continue/i }));
 

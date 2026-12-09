@@ -153,12 +153,8 @@ export function AppRoutes() {
         <Suspense fallback={<div className="p-8 text-sm text-[var(--color-ink-muted)]">Loading workspace...</div>}>
           <ScrollToHash />
           <Routes>
-        {/* Area 1: Dedicated Landing & Public Pages */}
+        {/* Area 1: Dedicated Landing & Authentication */}
         <Route path="/" element={<PublicLayout variant="landing" announcement={announcement}><HomePage /></PublicLayout>} />
-        <Route path="/about" element={<PublicLayout announcement={announcement}><AboutPage /></PublicLayout>} />
-        <Route path="/find-care" element={<AdaptivePatientOrPublic announcement={announcement}><FindCarePage /></AdaptivePatientOrPublic>} />
-        <Route path="/find-care/:id" element={<AdaptivePatientOrPublic announcement={announcement}><ProviderDetailsPage /></AdaptivePatientOrPublic>} />
-        <Route path="/help" element={<PublicLayout announcement={announcement}><HelpPage /></PublicLayout>} />
         <Route path="/login" element={<PublicLayout announcement={announcement}><LoginPage onAnnounce={setAnnouncement} /></PublicLayout>} />
         <Route path="/register" element={<PublicLayout announcement={announcement}><RegisterPage onAnnounce={setAnnouncement} /></PublicLayout>} />
         <Route path="/forgot-password" element={<PublicLayout announcement={announcement}><AccountRecoveryPage mode="forgot" /></PublicLayout>} />
@@ -168,10 +164,14 @@ export function AppRoutes() {
         <Route path="/terms" element={<PublicLayout announcement={announcement}><TermsPage /></PublicLayout>} />
         <Route path="/medical-disclaimer" element={<PublicLayout announcement={announcement}><MedicalDisclaimerPage /></PublicLayout>} />
 
-        {/* Dual-access Clinical Tools (Public or Authenticated Patient Shell) */}
-        <Route path="/symptom-check" element={<AdaptivePatientOrPublic announcement={announcement}><SymptomCheckPage onAnnounce={setAnnouncement} /></AdaptivePatientOrPublic>} />
-        <Route path="/assessment/:id" element={<AdaptivePatientOrPublic announcement={announcement}><AssessmentResultPage /></AdaptivePatientOrPublic>} />
-        <Route path="/reports" element={<AdaptivePatientOrPublic announcement={announcement}><ReportsPage onAnnounce={setAnnouncement} /></AdaptivePatientOrPublic>} />
+        {/* Authenticated Clinical, Discovery & Support Pages */}
+        <Route path="/about" element={<RequireAuth><AdaptivePatientOrPublic announcement={announcement}><AboutPage /></AdaptivePatientOrPublic></RequireAuth>} />
+        <Route path="/find-care" element={<RequireAuth><AdaptivePatientOrPublic announcement={announcement}><FindCarePage /></AdaptivePatientOrPublic></RequireAuth>} />
+        <Route path="/find-care/:id" element={<RequireAuth><AdaptivePatientOrPublic announcement={announcement}><ProviderDetailsPage /></AdaptivePatientOrPublic></RequireAuth>} />
+        <Route path="/help" element={<RequireAuth><AdaptivePatientOrPublic announcement={announcement}><HelpPage /></AdaptivePatientOrPublic></RequireAuth>} />
+        <Route path="/symptom-check" element={<RequireAuth><AdaptivePatientOrPublic announcement={announcement}><SymptomCheckPage onAnnounce={setAnnouncement} /></AdaptivePatientOrPublic></RequireAuth>} />
+        <Route path="/assessment/:id" element={<RequireAuth><AdaptivePatientOrPublic announcement={announcement}><AssessmentResultPage /></AdaptivePatientOrPublic></RequireAuth>} />
+        <Route path="/reports" element={<RequireAuth><AdaptivePatientOrPublic announcement={announcement}><ReportsPage onAnnounce={setAnnouncement} /></AdaptivePatientOrPublic></RequireAuth>} />
 
         {/* Area 2: Authenticated Patient Portal (PATIENT Only) */}
         <Route path="/dashboard" element={<RequireAuth allowedRoles={['PATIENT']}><PatientLayout announcement={announcement}><PatientDashboardPage /></PatientLayout></RequireAuth>} />

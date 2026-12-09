@@ -55,10 +55,12 @@ export function NotFoundPage() {
             <span>Go Back</span>
           </button>
 
-          <Link to="/find-care" className="sc-btn-secondary inline-flex items-center gap-1.5 text-sm">
-            <Search className="h-4 w-4" aria-hidden="true" />
-            <span>Find Care</span>
-          </Link>
+          {user && (
+            <Link to="/find-care" className="sc-btn-secondary inline-flex items-center gap-1.5 text-sm">
+              <Search className="h-4 w-4" aria-hidden="true" />
+              <span>Find Care</span>
+            </Link>
+          )}
 
           {!user && (
             <Link to="/login" className="sc-btn-secondary inline-flex items-center gap-1.5 text-sm">
@@ -68,21 +70,23 @@ export function NotFoundPage() {
           )}
         </div>
 
-        <div className="border-t border-[var(--color-border)] pt-5 text-xs text-[var(--color-ink-muted)] flex flex-wrap items-center justify-center gap-4">
-          <Link to="/symptom-check" className="text-[var(--color-primary)] font-medium hover:underline">
-            Symptom Assessment
-          </Link>
-          <Link to="/reports" className="text-[var(--color-primary)] font-medium hover:underline">
-            Lab Report Explainer
-          </Link>
-          <Link to="/about" className="text-[var(--color-primary)] font-medium hover:underline">
-            About SmartCare
-          </Link>
-          <Link to="/help" className="inline-flex items-center gap-1 text-[var(--color-primary)] font-medium hover:underline">
-            <LifeBuoy className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Help &amp; Support</span>
-          </Link>
-        </div>
+        {user && (
+          <div className="border-t border-[var(--color-border)] pt-5 text-xs text-[var(--color-ink-muted)] flex flex-wrap items-center justify-center gap-4">
+            <Link to="/symptom-check" className="text-[var(--color-primary)] font-medium hover:underline">
+              Symptom Assessment
+            </Link>
+            <Link to="/reports" className="text-[var(--color-primary)] font-medium hover:underline">
+              Lab Report Explainer
+            </Link>
+            <Link to="/about" className="text-[var(--color-primary)] font-medium hover:underline">
+              About SmartCare
+            </Link>
+            <Link to="/help" className="inline-flex items-center gap-1 text-[var(--color-primary)] font-medium hover:underline">
+              <LifeBuoy className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Help &amp; Support</span>
+            </Link>
+          </div>
+        )}
       </section>
     </div>
   );
