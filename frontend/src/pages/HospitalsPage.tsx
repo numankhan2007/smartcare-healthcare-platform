@@ -425,7 +425,7 @@ export function HospitalsPage() {
                         </p>
                       </div>
                       <div className="text-right shrink-0">
-                        {h.rating > 0 && (
+                        {h.rating != null && h.rating > 0 && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-[var(--sc-slate-100)] px-2.5 py-0.5 text-xs sm:text-sm font-medium text-[var(--color-ink)]">
                             <Star className="h-3.5 w-3.5 text-[var(--color-warning)]" aria-hidden="true" />
                             <span className="font-mono-tabular">{h.rating.toFixed(1)}</span>

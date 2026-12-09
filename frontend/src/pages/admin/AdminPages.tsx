@@ -75,7 +75,7 @@ export function AdminDashboardPage() {
       smartcareApi.gatewayStatus(),
       smartcareApi.adminListUsers(token),
       smartcareApi.searchHospitals({}),
-      smartcareApi.listCustomProviders(),
+      smartcareApi.listCustomProviders(undefined, token ?? undefined),
       smartcareApi.getAiHealth(),
       smartcareApi.listSupportRequests(token),
       smartcareApi.getAdminReports(token),
@@ -641,7 +641,7 @@ export function AdminReportsPage() {
     Promise.allSettled([
       smartcareApi.adminListUsers(token),
       smartcareApi.searchHospitals({}),
-      smartcareApi.listCustomProviders(),
+      smartcareApi.listCustomProviders(undefined, token ?? undefined),
       smartcareApi.searchDoctors({}),
       smartcareApi.getAiHealth(),
       smartcareApi.getAdminReports(token),
@@ -929,7 +929,7 @@ export function AdminProvidersPage() {
   useEffect(() => {
     Promise.all([
       smartcareApi.searchHospitals({}),
-      smartcareApi.listCustomProviders(),
+      smartcareApi.listCustomProviders(undefined, token ?? undefined),
       smartcareApi.searchDoctors({}),
     ])
       .then(([h, c, d]) => {
@@ -940,7 +940,7 @@ export function AdminProvidersPage() {
       .catch((err) => {
         setError(err instanceof Error ? err.message : 'Unable to load provider directory.');
       });
-  }, []);
+  }, [token]);
 
   async function handleAddProvider(e: React.FormEvent) {
     e.preventDefault();
@@ -992,9 +992,13 @@ export function AdminProvidersPage() {
       setOpeningHours('');
       setImageUrl('');
       setSavedMsg(
-        geoMatched
-          ? `Added verified facility "${added.name}". It is now searchable in Find Care.`
-          : `Added facility "${added.name}", though exact map coordinates could not be resolved for that street address.`
+        added.verified
+          ? geoMatched
+            ? `Added verified facility "${added.name}". It is now searchable in Find Care.`
+            : `Added facility "${added.name}", though exact map coordinates could not be resolved for that street address.`
+          : geoMatched
+            ? `Submitted "${added.name}" (Pending Verification). Unverified facilities remain hidden from public Find Care until verified.`
+            : `Submitted "${added.name}" (Pending Verification), and exact map coordinates could not be resolved for that street address.`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to publish healthcare facility.');
@@ -1028,7 +1032,7 @@ export function AdminProvidersPage() {
       <form onSubmit={handleAddProvider} className="sc-card p-6 space-y-4">
         <h2 className="text-base font-semibold text-[var(--color-navy)] m-0 flex items-center gap-2">
           <Plus className="h-4 w-4 text-[var(--color-primary)]" aria-hidden="true" />
-          <span>Add Verified Healthcare Facility</span>
+          <span>Submit Healthcare Facility for Verification</span>
         </h2>
 
         <div className="grid gap-3 sm:grid-cols-3">
@@ -1157,7 +1161,7 @@ export function AdminProvidersPage() {
             <span>24/7 Emergency Services Available</span>
           </label>
           <button type="submit" disabled={submitting} className="sc-btn-primary text-xs">
-            {submitting ? 'Publishing...' : 'Publish Facility'}
+            {submitting ? 'Submitting...' : 'Submit for Verification'}
           </button>
         </div>
         {error && <AlertBanner tone="danger" role="alert">{error}</AlertBanner>}
@@ -1174,7 +1178,11 @@ export function AdminProvidersPage() {
             <div className="flex items-start justify-between gap-2">
               <h2 className="text-base font-semibold text-[var(--color-navy)] m-0">{h.name}</h2>
               <div className="flex items-center gap-2">
-                <StatusBadge tone="success" label="Published" />
+                {h.verified ? (
+                  <StatusBadge tone="success" label="Verified" />
+                ) : (
+                  <StatusBadge tone="warning" label="Pending Verification" />
+                )}
                 {h.dbId != null && (
                   <button
                     type="button"

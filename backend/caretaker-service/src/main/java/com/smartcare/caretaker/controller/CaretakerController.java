@@ -34,8 +34,8 @@ import java.util.Map;
 public class CaretakerController {
 
     private static final String SOS_DISCLAIMER =
-            "SOS assistance notifies your registered caregiver(s) as an additional support mechanism. "
-                    + "It does not replace official emergency services (such as 112 or 911).";
+            "SmartCare recorded this SOS request but did not contact your caregiver. "
+                    + "It does not contact official emergency services; call the appropriate emergency number directly.";
 
     private final CaregiverRepository caregiverRepository;
     private final SosAlertRepository sosAlertRepository;
@@ -136,7 +136,8 @@ public class CaretakerController {
 
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                 "alert", saved,
-                "notifiedCount", caregivers.size(),
+                "notifiedCount", 0,
+                "deliveryStatus", "NOT_SENT",
                 "disclaimer", SOS_DISCLAIMER
         ));
     }
@@ -150,13 +151,19 @@ public class CaretakerController {
     ) {
         Long userId = Long.parseLong(auth.getPrincipal().toString());
         String normalized = status.trim().toUpperCase();
-        if (!normalized.equals("ACTIVE") && !normalized.equals("ACKNOWLEDGED") && !normalized.equals("RESOLVED")) {
+        if (!normalized.equals("ACKNOWLEDGED") && !normalized.equals("RESOLVED")) {
             return ResponseEntity.badRequest().build();
         }
         return sosAlertRepository.findById(id)
                 .map(alert -> {
                     if (!alert.getPatientUserId().equals(userId)) {
                         return ResponseEntity.status(HttpStatus.FORBIDDEN).<SosAlert>build();
+                    }
+                    boolean allowedTransition = "ACTIVE".equals(alert.getStatus())
+                            && (normalized.equals("ACKNOWLEDGED") || normalized.equals("RESOLVED"))
+                            || "ACKNOWLEDGED".equals(alert.getStatus()) && normalized.equals("RESOLVED");
+                    if (!allowedTransition) {
+                        return ResponseEntity.status(HttpStatus.CONFLICT).<SosAlert>build();
                     }
                     alert.setStatus(normalized);
                     if (normalized.equals("RESOLVED")) {

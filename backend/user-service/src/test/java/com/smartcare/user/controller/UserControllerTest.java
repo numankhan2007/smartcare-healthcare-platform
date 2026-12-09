@@ -1,6 +1,7 @@
 package com.smartcare.user.controller;
 
 import com.smartcare.user.config.SecurityConfig;
+import com.smartcare.user.config.RequestCorrelationFilter;
 import com.smartcare.user.dto.UserRegistrationRequest;
 import com.smartcare.user.dto.UserRequest;
 import com.smartcare.user.dto.UserResponse;
@@ -17,6 +18,9 @@ import com.smartcare.user.security.UserSecurity;
 import com.smartcare.user.service.UserService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -41,9 +45,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(UserController.class)
+@WebMvcTest({UserController.class, AdminUserController.class})
 @Import({
         GlobalExceptionHandler.class,
+        RequestCorrelationFilter.class,
         SecurityConfig.class,
         JwtAuthenticationFilter.class,
         RestAuthenticationEntryPoint.class,
@@ -188,7 +193,14 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.error").value("Bad Request"))
                 .andExpect(jsonPath("$.path").value("/api/v1/users"))
                 .andExpect(jsonPath("$.fieldErrors.fullName").exists())
-                .andExpect(jsonPath("$.fieldErrors.email").exists());
+                .andExpect(jsonPath("$.fieldErrors.email").exists())
+                .andExpect(jsonPath("$.type").value("about:blank"))
+                .andExpect(jsonPath("$.title").value("Bad Request"))
+                .andExpect(jsonPath("$.detail").value("Validation failed for one or more fields."))
+                .andExpect(jsonPath("$.instance").value("/api/v1/users"))
+                .andExpect(jsonPath("$.requestId").isNotEmpty())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .exists("X-Request-ID"));
     }
 
     @Test
@@ -348,7 +360,10 @@ class UserControllerTest {
         mockMvc.perform(get("/api/v1/users"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401))
-                .andExpect(jsonPath("$.error").value("Unauthorized"));
+                .andExpect(jsonPath("$.error").value("Unauthorized"))
+                .andExpect(jsonPath("$.requestId").isNotEmpty())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .exists("X-Request-ID"));
     }
 
     @Test
@@ -357,7 +372,10 @@ class UserControllerTest {
                         .header("Authorization", bearerTokenFor(1L, Role.PATIENT)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
-                .andExpect(jsonPath("$.error").value("Forbidden"));
+                .andExpect(jsonPath("$.error").value("Forbidden"))
+                .andExpect(jsonPath("$.requestId").isNotEmpty())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .exists("X-Request-ID"));
     }
 
     @Test
@@ -390,17 +408,73 @@ class UserControllerTest {
     @Test
     void getAllUsers_asAdmin_returns200WithoutCredentials() throws Exception {
         Instant now = Instant.parse("2026-01-01T10:00:00Z");
-        when(userService.getAllUsers()).thenReturn(List.of(
-                new UserResponse(1L, "Aarav Sharma", "aarav@example.com", null, Role.PATIENT, now, now)
-        ));
+        UserResponse user = new UserResponse(1L, "Aarav Sharma", "aarav@example.com", null, Role.PATIENT, now, now);
+        when(userService.getUsers(any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(user), PageRequest.of(0, 20), 1));
 
         mockMvc.perform(get("/api/v1/users")
                         .header("Authorization", bearerTokenFor(999L, Role.ADMIN)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(1))
-                .andExpect(jsonPath("$[0].email").value("aarav@example.com"))
-                .andExpect(jsonPath("$[0].password").doesNotExist())
-                .andExpect(jsonPath("$[0].passwordHash").doesNotExist());
+                .andExpect(jsonPath("$.content[0].id").value(1))
+                .andExpect(jsonPath("$.content[0].email").value("aarav@example.com"))
+                .andExpect(jsonPath("$.content[0].password").doesNotExist())
+                .andExpect(jsonPath("$.content[0].passwordHash").doesNotExist())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Deprecation", "true"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Link", "</api/v1/admin/users>; rel=\"successor-version\""));
+    }
+
+    @Test
+    void paginatedAdminUsers_asAdmin_returnsPageMetadataAndSafeUserDtos() throws Exception {
+        Instant now = Instant.parse("2026-01-01T10:00:00Z");
+        UserResponse user = new UserResponse(2L, "Patient Two", "patient2@example.com", null, Role.PATIENT, now, now);
+        when(userService.getUsers(any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(user), PageRequest.of(1, 5), 6));
+
+        mockMvc.perform(get("/api/v1/admin/users")
+                        .param("page", "1")
+                        .param("size", "5")
+                        .header("Authorization", bearerTokenFor(999L, Role.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].id").value(2))
+                .andExpect(jsonPath("$.content[0].passwordHash").doesNotExist())
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(5))
+                .andExpect(jsonPath("$.totalElements").value(6))
+                .andExpect(jsonPath("$.totalPages").value(2))
+                .andExpect(jsonPath("$.first").value(false))
+                .andExpect(jsonPath("$.last").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .exists("X-Request-ID"));
+    }
+
+    @Test
+    void paginatedAdminUsers_patientRole_returns403() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/users")
+                        .header("Authorization", bearerTokenFor(1L, Role.PATIENT)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void paginatedAdminUsers_rejectsUnboundedPageSize() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/users")
+                        .param("size", "101")
+                        .header("Authorization", bearerTokenFor(999L, Role.ADMIN)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("about:blank"))
+                .andExpect(jsonPath("$.detail").value(
+                        "Page must be non-negative and size must be between 1 and 100."));
+    }
+
+    @Test
+    void legacyAdminUserList_rejectsUnboundedPageSize() throws Exception {
+        mockMvc.perform(get("/api/v1/users")
+                        .param("size", "1000")
+                        .header("Authorization", bearerTokenFor(999L, Role.ADMIN)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
     }
 
     @Test
@@ -616,7 +690,7 @@ class UserControllerTest {
 
     @Test
     void unexpectedError_returns500WithGenericMessage() throws Exception {
-        when(userService.getAllUsers()).thenThrow(new RuntimeException("Internal DB password leak"));
+        when(userService.getUsers(any(Pageable.class))).thenThrow(new RuntimeException("Internal DB password leak"));
 
         mockMvc.perform(get("/api/v1/users")
                         .header("Authorization", bearerTokenFor(999L, Role.ADMIN)))

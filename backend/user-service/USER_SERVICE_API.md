@@ -4,6 +4,10 @@ The **User Service** is a Spring Boot microservice (Java 17, Spring Data JPA, Hi
 
 Base URL (local): `http://localhost:8081`
 
+The service generates an authenticated OpenAPI document at `/v3/api-docs` and
+Swagger UI at `/swagger-ui.html`. The specification includes the bearer JWT
+scheme and the bounded, paginated admin user-list route.
+
 ---
 
 ## 1. Endpoints Overview
@@ -16,11 +20,32 @@ Base URL (local): `http://localhost:8081`
 | `POST` | `/api/v1/auth/change-password` | Update current user password | Authenticated | `200 OK` |
 | `POST` | `/api/v1/users` | Register a new user (`PATIENT` role) | Public | `201 Created` |
 | `GET` | `/api/v1/users/me` | Retrieve current authenticated user profile | Authenticated | `200 OK` |
-| `GET` | `/api/v1/users` | Retrieve all users | `ADMIN` only | `200 OK` |
+| `GET` | `/api/v1/users` | Deprecated paginated alias for admin user listing | `ADMIN` only | `200 OK` |
+| `GET` | `/api/v1/admin/users` | Retrieve a page of users | `ADMIN` only | `200 OK` |
 | `GET` | `/api/v1/users/{id}` | Retrieve a user by ID | `ADMIN` or Owner | `200 OK` |
 | `PUT` | `/api/v1/users/{id}` | Update user profile details | `ADMIN` or Owner | `200 OK` |
 | `PUT` | `/api/v1/users/{id}/role` | Update user role (`PATIENT`, `DOCTOR`, `CAREGIVER`, `ADMIN`) | `ADMIN` only | `200 OK` |
 | `DELETE` | `/api/v1/users/{id}` | Delete a user by ID | `ADMIN` only | `204 No Content` |
+
+### Paginated administrative listing
+
+`GET /api/v1/admin/users?page=0&size=20` returns users in ascending ID order. `page` is zero-based and `size` must be between 1 and 100. The endpoint returns a stable envelope:
+
+```json
+{
+  "content": [{ "id": 1, "fullName": "Example User", "email": "user@example.test", "role": "PATIENT" }],
+  "page": 0,
+  "size": 20,
+  "totalElements": 1,
+  "totalPages": 1,
+  "first": true,
+  "last": true
+}
+```
+
+The legacy `GET /api/v1/users?page=0&size=20` alias now returns the same bounded page envelope and includes `Deprecation: true` plus a `Link` header pointing to `/api/v1/admin/users`. Requests with a page size over 100 are rejected; the old unbounded full-table array response is no longer available.
+
+All responses include a server-generated `X-Request-ID` header. The value is not taken from a client-supplied header; use it when reporting a failed request to support. Browser clients may read the response header through CORS.
 
 ---
 
@@ -118,6 +143,8 @@ Validation is enforced on the request DTOs using Jakarta Bean Validation (`@Vali
 ---
 
 ## 5. Error Response Format & HTTP Status Codes
+
+Error JSON retains the current `timestamp`, `status`, `error`, `message`, `path`, and optional `fieldErrors` fields. It also exposes RFC 9457-compatible `type`, `title`, `detail`, and `instance` aliases so clients can migrate without an abrupt contract break. The server-generated correlation ID is returned in the `X-Request-ID` header.
 
 | HTTP Status | Condition | Description |
 | --- | --- | --- |

@@ -1,0 +1,13 @@
+secrets:
+  - id: jwt-token
+    paths:
+      - "backend/user-service/USER_SERVICE_API.md"
+      - "backend/user-service/src/test/java/com/smartcare/user/controller/AuthControllerTest.java"
+    statement: "Documented API contract example JWT and mock controller test fixture; not a real credential."
+
+misconfigurations:
+  - id: AVD-DS-0002
+    paths:
+      - "backend/Dockerfile.service"
+      - "frontend/Dockerfile"
+    statement: "Legacy Dockerfiles outside Phase F ownership; tracked for non-root hardening in backend/frontend follow-up."

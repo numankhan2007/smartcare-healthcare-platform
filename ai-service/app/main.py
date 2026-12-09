@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import uuid
@@ -18,8 +19,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from app.gemini_client import enrich_with_gemini, enrich_with_gemini_media
-from app.ml_triage import MEDICAL_DISCLAIMER, SPECIALIST_GUIDANCE, classifier
+from app.gemini_client import enrich_with_gemini
+from app.ml_triage import MEDICAL_DISCLAIMER, classifier
 from app.osm_client import fetch_nearby_osm_hospitals, geocode_location, geolocate_ip, resolve_osm_facility_images, reverse_geocode
 from app.portal_store import (
     _haversine_km,
@@ -72,7 +73,6 @@ CARETAKER_SERVICE_URL = os.getenv("CARETAKER_SERVICE_URL", "http://localhost:808
 UPLOAD_DIR = Path(os.getenv("SMARTCARE_UPLOAD_DIR", str(Path(__file__).resolve().parents[1] / "data" / "uploads")))
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
-CANONICAL_SPECIALISTS = sorted(SPECIALIST_GUIDANCE.keys())
 IMAGE_EXTENSIONS: dict[str, str] = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -81,29 +81,52 @@ IMAGE_EXTENSIONS: dict[str, str] = {
 }
 
 
-def _normalize_specialist(raw: str | None) -> str | None:
-    if not raw or not isinstance(raw, str):
-        return None
-    val = raw.strip()
-    lower_map = {s.lower(): s for s in CANONICAL_SPECIALISTS}
-    if val.lower() in lower_map:
-        return lower_map[val.lower()]
-    alias = {
-        "cardiology": "Cardiologist",
-        "neurology": "Neurologist",
-        "dermatology": "Dermatologist",
-        "orthopedics": "Orthopedist",
-        "gastroenterology": "Gastroenterologist",
-        "pulmonology": "Pulmonologist",
-        "ent": "ENT Specialist",
-        "ophthalmology": "Ophthalmologist",
-        "general medicine": "General Physician",
-        "internal medicine": "General Physician",
-        "primary care": "General Physician",
-        "endocrinology": "Endocrinologist",
-        "psychiatry": "Psychiatrist",
+def _validate_report_upload(filename: str, content_type: str | None, raw_bytes: bytes) -> bool:
+    """Validate report extension, declared MIME, and basic file signature.
+
+    Returns True for image files, which are validated but never analyzed without
+    a separately supplied text report while external image processing is off.
+    """
+    suffix = Path(filename).suffix.lower()
+    mime = (content_type or "").split(";", 1)[0].strip().lower()
+    image_signatures = {
+        ".png": ("image/png", raw_bytes.startswith(b"\x89PNG\r\n\x1a\n")),
+        ".jpg": ("image/jpeg", raw_bytes.startswith(b"\xff\xd8\xff")),
+        ".jpeg": ("image/jpeg", raw_bytes.startswith(b"\xff\xd8\xff")),
+        ".webp": ("image/webp", len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP"),
     }
-    return alias.get(val.lower())
+    if suffix in image_signatures:
+        expected_mime, signature_ok = image_signatures[suffix]
+        if mime not in {expected_mime, "application/octet-stream"} or not signature_ok:
+            raise HTTPException(status_code=415, detail="Uploaded report type or file signature is invalid.")
+        return True
+
+    expected_mimes = {
+        ".pdf": {"application/pdf"},
+        ".txt": {"text/plain"},
+        ".csv": {"text/csv", "application/csv", "text/plain"},
+        ".json": {"application/json", "text/json"},
+    }
+    if suffix not in expected_mimes:
+        raise HTTPException(status_code=415, detail="Unsupported report file type.")
+    if mime not in expected_mimes[suffix] | {"application/octet-stream"}:
+        raise HTTPException(status_code=415, detail="Uploaded report type or file signature is invalid.")
+    if suffix == ".pdf":
+        if not raw_bytes.startswith(b"%PDF-"):
+            raise HTTPException(status_code=415, detail="Uploaded report type or file signature is invalid.")
+    else:
+        if b"\x00" in raw_bytes:
+            raise HTTPException(status_code=415, detail="Uploaded report type or file signature is invalid.")
+        try:
+            decoded = raw_bytes.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(status_code=415, detail="Uploaded report must contain UTF-8 text.") from exc
+        if suffix == ".json":
+            try:
+                json.loads(decoded)
+            except json.JSONDecodeError as exc:
+                raise HTTPException(status_code=415, detail="Uploaded JSON report is malformed.") from exc
+    return False
 
 
 @asynccontextmanager
@@ -124,14 +147,6 @@ origins = [
     for origin in os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:3000").split(",")
     if origin.strip()
 ]
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 api_logger = logging.getLogger("smartcare.api")
 
@@ -246,43 +261,17 @@ def ml_metrics() -> dict[str, float]:
     return classifier.evaluate_leave_one_out()
 
 
-def _merge_symptom_gemini(baseline: dict[str, Any], enriched: dict[str, Any] | None) -> None:
-    if not enriched:
-        return
-    if not baseline.get("red_flag_warning"):
-        canon = _normalize_specialist(enriched.get("recommended_specialist"))
-        if canon:
-            baseline["recommended_specialist"] = canon
-        if isinstance(enriched.get("possible_categories"), list) and enriched["possible_categories"]:
-            baseline["possible_categories"] = [str(c)[:120] for c in enriched["possible_categories"][:3]]
-        if isinstance(enriched.get("guidance_steps"), list) and enriched["guidance_steps"]:
-            baseline["guidance_steps"] = [str(s)[:220] for s in enriched["guidance_steps"][:5]]
-    else:
-        # Never dilute red-flag emergency guidance; prepend urgent framing if Gemini adds safe reminders
-        if isinstance(enriched.get("guidance_steps"), list) and enriched["guidance_steps"]:
-            extra = [str(s)[:220] for s in enriched["guidance_steps"][:2]]
-            baseline["guidance_steps"] = list(dict.fromkeys([*baseline["guidance_steps"], *extra]))[:5]
-    baseline["model_source"] = "google-gemini+ml-triage"
-
-
 @app.post("/api/v1/ai/symptoms/clarify")
 async def clarify_symptoms(payload: SymptomClarifyRequest) -> dict[str, Any]:
-    """Generate 3 targeted pre-triage clarifying questions (Gemini when active, clinical fallback otherwise)."""
-    fallback = [
-        "Did the symptoms start suddenly or build up gradually?",
-        "Are there associated symptoms such as fever, dizziness, nausea, or shortness of breath?",
-        "Do symptoms worsen with activity, eating, or lying flat?",
-    ]
-    age_text = str(payload.age) if payload.age is not None else "unspecified"
-    enriched = await enrich_with_gemini(
-        "Return JSON ONLY with key 'questions' (array of exactly 3 brief yes/no or short-answer safety screening questions for patient triage; no diagnosis).\n"
-        f"Age: {age_text}, Symptoms: {payload.symptoms}"
-    )
-    if enriched and isinstance(enriched.get("questions"), list):
-        qs = [str(q).strip() for q in enriched["questions"] if str(q).strip()][:3]
-        if qs:
-            return {"questions": qs, "model_source": "google-gemini"}
-    return {"questions": fallback, "model_source": "clinical-baseline"}
+    """Return fixed safety questions without transmitting symptoms to an external processor."""
+    return {
+        "questions": [
+            "Did the symptoms start suddenly or build up gradually?",
+            "Are there associated symptoms such as fever, dizziness, nausea, or shortness of breath?",
+            "Do symptoms worsen with activity, eating, or lying flat?",
+        ],
+        "model_source": "clinical-baseline",
+    }
 
 
 @app.post("/api/v1/ai/symptoms/analyze")
@@ -296,18 +285,6 @@ async def analyze_symptoms(payload: SymptomAnalysisRequest) -> dict[str, Any]:
         )
     )
 
-    age_text = str(payload.age) if payload.age is not None else "unspecified"
-    gemini_prompt = (
-        "You are SmartCare, a clinically conservative healthcare navigation assistant. Never give a confirmed diagnosis. "
-        f"recommended_specialist MUST be one of: {', '.join(CANONICAL_SPECIALISTS)}. "
-        "Return JSON ONLY with keys: possible_categories (array of up to 3 strings), "
-        "recommended_specialist (exact choice from list), guidance_steps (array of 2-4 concise practical preparation steps).\n"
-        f"Patient age: {age_text}, duration: {payload.duration or 'unspecified'}, "
-        f"severity: {payload.severity}, symptoms: {payload.symptoms}"
-    )
-    enriched = await enrich_with_gemini(gemini_prompt)
-    _merge_symptom_gemini(baseline, enriched)
-
     baseline["disclaimer"] = MEDICAL_DISCLAIMER
     record_ai_telemetry(
         module="SYMPTOM_TRIAGE",
@@ -317,32 +294,15 @@ async def analyze_symptoms(payload: SymptomAnalysisRequest) -> dict[str, Any]:
     return baseline
 
 
-async def _enrich_report_result(result: dict[str, Any], content_text: str) -> dict[str, Any]:
-    gemini_prompt = (
-        "You are SmartCare, simplifying lab results clearly for a patient without giving a medical diagnosis. "
-        f"recommended_specialist MUST be one of: {', '.join(CANONICAL_SPECIALISTS)}. "
-        "Return JSON ONLY with keys: summary (2-3 plain-language sentences), "
-        "recommended_specialist (one exact item from allowed list), "
-        "questions_for_doctor (array of 3 brief practical questions the patient can ask their doctor).\n"
-        f"Report excerpt:\n{content_text[:6000]}"
-    )
-    enriched = await enrich_with_gemini(gemini_prompt)
-    if enriched:
-        if isinstance(enriched.get("summary"), str) and enriched["summary"].strip():
-            result["summary"] = enriched["summary"].strip()
-        canon = _normalize_specialist(enriched.get("recommended_specialist"))
-        if canon:
-            result["recommended_specialist"] = canon
-        if isinstance(enriched.get("questions_for_doctor"), list) and enriched["questions_for_doctor"]:
-            result["questions_for_doctor"] = [str(q)[:220] for q in enriched["questions_for_doctor"][:4]]
-        result["model_source"] = "google-gemini+clinical-parser"
-    return result
-
-
 @app.post("/api/v1/ai/reports/analyze-text")
-async def analyze_report_from_text(payload: ReportTextRequest) -> dict[str, Any]:
+async def analyze_report_from_text(
+    payload: ReportTextRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    user = await _report_patient(request, authorization)
     result = analyze_report_text(payload.report_text, filename=payload.filename)
-    result = await _enrich_report_result(result, payload.report_text)
+    result["model_source"] = "local-clinical-parser"
     record_ai_telemetry(
         module="LAB_REPORT",
         category=str(result.get("recommended_specialist") or "Diagnostics"),
@@ -353,51 +313,32 @@ async def analyze_report_from_text(payload: ReportTextRequest) -> dict[str, Any]
 
 @app.post("/api/v1/ai/reports/analyze")
 async def analyze_report_upload(
+    request: Request,
     file: UploadFile | None = File(default=None),
     report_text: str | None = Form(default=None),
+    authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
+    user = await _report_patient(request, authorization)
     extracted = ""
     filename = "pasted-report.txt"
-    image_mime: str | None = None
-    image_bytes: bytes | None = None
+    is_image = False
 
     if file is not None:
         raw_bytes = await file.read(5 * 1024 * 1024 + 1)
         if len(raw_bytes) > 5 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="Uploaded report exceeds 5 MB limit.")
         filename = file.filename or "uploaded-report.txt"
-        lower_name = filename.lower()
-        for ext, mime in IMAGE_EXTENSIONS.items():
-            if lower_name.endswith(ext):
-                image_mime = mime
-                image_bytes = raw_bytes
-                break
-        if image_mime is None:
+        is_image = _validate_report_upload(filename, getattr(file, "content_type", None), raw_bytes)
+        if not is_image:
             extracted = extract_text_from_upload(filename, raw_bytes)
 
     combined = "\n".join(part for part in (extracted, (report_text or "").strip()) if part).strip()
-    if image_mime and image_bytes:
-        img_prompt = (
-            "Read all visible clinical lab biomarkers from this medical report image without diagnosing. "
-            f"recommended_specialist MUST be one of: {', '.join(CANONICAL_SPECIALISTS)}. "
-            "Return JSON ONLY with keys: extracted_text (plain-text transcript of visible markers & numbers), "
-            "summary (2-3 plain-language sentences), recommended_specialist, questions_for_doctor (array of 3 questions)."
-        )
-        img_enriched = await enrich_with_gemini_media(img_prompt, image_mime, image_bytes)
-        transcript = str((img_enriched or {}).get("extracted_text") or "").strip()
-        full_text = "\n".join(p for p in (transcript, combined) if p).strip() or "Scanned lab report image uploaded"
-        result = analyze_report_text(full_text, filename=filename)
-        if img_enriched:
-            if isinstance(img_enriched.get("summary"), str) and img_enriched["summary"].strip():
-                result["summary"] = img_enriched["summary"].strip()
-            canon = _normalize_specialist(img_enriched.get("recommended_specialist"))
-            if canon:
-                result["recommended_specialist"] = canon
-            if isinstance(img_enriched.get("questions_for_doctor"), list) and img_enriched["questions_for_doctor"]:
-                result["questions_for_doctor"] = [str(q)[:220] for q in img_enriched["questions_for_doctor"][:4]]
-            result["model_source"] = "google-gemini-vision+clinical-parser"
-        else:
-            result["summary"] = "Image uploaded successfully, but text extraction requires Gemini Vision connectivity."
+    if is_image:
+        if len(combined) < 5:
+            raise HTTPException(status_code=422, detail="Image report reading is unavailable until external-processing consent is implemented.")
+        result = analyze_report_text(combined, filename=filename)
+        result["summary"] = "The supplied image was not processed. Analysis covers only accompanying text."
+        result["model_source"] = "local-clinical-parser"
     else:
         if len(combined) < 5:
             raise HTTPException(
@@ -405,7 +346,7 @@ async def analyze_report_upload(
                 detail="Please upload a readable report file (.txt, .csv, .pdf, .png, .jpg) or paste report text.",
             )
         result = analyze_report_text(combined, filename=filename)
-        result = await _enrich_report_result(result, combined)
+        result["model_source"] = "local-clinical-parser"
 
     record_ai_telemetry(
         module="LAB_REPORT",
@@ -417,28 +358,7 @@ async def analyze_report_upload(
 
 @app.post("/api/v1/ai/diet/analyze-meal")
 async def analyze_diet_meal_ai(payload: MealAnalyzeAiRequest) -> dict[str, Any]:
-    """Estimate calories/macros for natural-language meals with Gemini + dietary allergen check."""
-    prompt = (
-        "Estimate nutrition for this meal realistically for health tracking (non-prescriptive). "
-        "Return JSON ONLY with keys: calories (integer), proteinG (number), carbsG (number), fatG (number), fiberG (number), "
-        "guidanceNote (1 short sentence mentioning balanced moderation), allergenAlert (string or null if any food in foodItems conflicts with allergies).\n"
-        f"Meal Type: {payload.mealType}\nFood Items: {payload.foodItems}\n"
-        f"Patient Allergies: {payload.allergies or 'None reported'}\n"
-        f"Chronic Conditions: {payload.chronicConditions or 'None reported'}"
-    )
-    enriched = await enrich_with_gemini(prompt)
-    if enriched and isinstance(enriched.get("calories"), (int, float)):
-        record_ai_telemetry("DIET_COACH", payload.mealType.upper(), "LOW")
-        return {
-            "calories": max(0, min(5000, int(round(float(enriched["calories"]))))),
-            "proteinG": round(max(0.0, float(enriched.get("proteinG", 0))), 1),
-            "carbsG": round(max(0.0, float(enriched.get("carbsG", 0))), 1),
-            "fatG": round(max(0.0, float(enriched.get("fatG", 0))), 1),
-            "fiberG": round(max(0.0, float(enriched.get("fiberG", 0))), 1),
-            "guidanceNote": str(enriched.get("guidanceNote") or ""),
-            "allergenAlert": enriched.get("allergenAlert"),
-            "modelSource": "google-gemini-nutrition",
-        }
+    """Keep meal text and health context local until per-user processor consent exists."""
     return {
         "calories": 0,
         "proteinG": 0.0,
@@ -453,7 +373,7 @@ async def analyze_diet_meal_ai(payload: MealAnalyzeAiRequest) -> dict[str, Any]:
 
 @app.post("/api/v1/ai/diet/daily-advisor")
 async def diet_daily_advisor(payload: DailyDietCoachRequest) -> dict[str, Any]:
-    """Generate personalized non-prescriptive daily nutrition coaching using Gemini."""
+    """Generate a local-only nutrition baseline until processor consent exists."""
     remaining = payload.targetCalories - payload.totalCalories
     fallback_tips = [
         f"You have {remaining} kcal remaining today relative to your {payload.targetCalories} kcal target."
@@ -461,21 +381,6 @@ async def diet_daily_advisor(payload: DailyDietCoachRequest) -> dict[str, Any]:
         else f"Today's intake is {abs(remaining)} kcal above your {payload.targetCalories} kcal goal; keep dinner light with vegetables and water.",
         f"Logged macros: {payload.proteinG:.0f}g protein, {payload.carbsG:.0f}g carbs, {payload.fatG:.0f}g fat.",
     ]
-    prompt = (
-        "Provide brief, supportive nutrition coaching (non-prescriptive wellness support only). "
-        "Return JSON ONLY with keys: summary (2 sentences), tips (array of 2 short suggestions respecting allergies).\n"
-        f"Goal: {payload.targetCalories} kcal, Consumed: {payload.totalCalories} kcal, "
-        f"Macros P:{payload.proteinG}g C:{payload.carbsG}g F:{payload.fatG}g, "
-        f"Allergies: {payload.allergies or 'None'}, Meals: {payload.mealsSummary or 'Not specified'}"
-    )
-    enriched = await enrich_with_gemini(prompt)
-    if enriched and isinstance(enriched.get("summary"), str) and enriched["summary"].strip():
-        record_ai_telemetry("DIET_COACH", "DailyAdvisor", "NONE")
-        return {
-            "summary": enriched["summary"].strip(),
-            "tips": [str(t)[:200] for t in (enriched.get("tips") or fallback_tips)[:3]],
-            "modelSource": "google-gemini-nutrition",
-        }
     return {
         "summary": " ".join(fallback_tips),
         "tips": fallback_tips,
@@ -601,7 +506,7 @@ class InvitationCreateRequest(BaseModel):
     caretakerEmail: str = Field(..., min_length=4, max_length=160)
     caretakerName: str = Field(..., min_length=2, max_length=120)
     relationship: str = Field(..., min_length=2, max_length=80)
-    permissions: list[str] = Field(default_factory=lambda: ["HEALTH_SUMMARY", "SOS_ALERTS"])
+    permissions: list[str] = Field(default_factory=list)
     caretakerPhone: str = Field(default="", max_length=40)
     caregiverAge: int | None = Field(default=None, ge=15, le=75)
     safeguardingNotes: str = Field(default="", max_length=400)
@@ -651,7 +556,7 @@ class CustomProviderRequest(BaseModel):
     imageUrl: str = Field(default="", max_length=400)
     specialties: list[str] = Field(default_factory=lambda: ["General Physician"])
     emergencyAvailable: bool = False
-    rating: float = Field(default=4.6, ge=0.0, le=5.0)
+    rating: float | None = Field(default=None, ge=0.0, le=5.0)
 
 
 class PreferencesRequest(BaseModel):
@@ -695,6 +600,69 @@ async def _resolve_authenticated_user(authorization: str | None) -> dict[str, An
     if resp.status_code >= 500:
         raise HTTPException(status_code=503, detail="Identity service temporarily unavailable.")
     raise HTTPException(status_code=401, detail="Invalid or expired session token.")
+
+
+class ReportAuthMiddleware:
+    """Authenticate report routes at ASGI scope entry, before reading request bodies."""
+
+    def __init__(self, asgi_app):
+        self.asgi_app = asgi_app
+
+    async def __call__(self, scope, receive, send):
+        report_paths = {
+            "/api/v1/ai/reports/analyze",
+            "/api/v1/ai/reports/analyze-text",
+        }
+        if scope.get("type") != "http" or scope.get("path") not in report_paths:
+            await self.asgi_app(scope, receive, send)
+            return
+
+        headers = {key.lower(): value for key, value in scope.get("headers", [])}
+        authorization = headers.get(b"authorization")
+        authorization_value = authorization.decode("latin-1") if authorization else None
+        try:
+            user = await _resolve_authenticated_user(authorization_value)
+            if str(user.get("role", "")).upper() != "PATIENT":
+                raise HTTPException(status_code=403, detail="Only patients can analyze their own reports.")
+        except HTTPException as exc:
+            detail = exc.detail if exc.detail is not None else "Request failed"
+            message = detail if isinstance(detail, str) else "Request failed"
+            response = JSONResponse(
+                status_code=exc.status_code,
+                content={
+                    "status": exc.status_code,
+                    "error": "HTTP Error",
+                    "message": message,
+                    "detail": detail,
+                    "path": scope.get("path", ""),
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                },
+                headers=exc.headers or None,
+            )
+            await response(scope, receive, send)
+            return
+
+        scope.setdefault("state", {})["report_patient"] = user
+        await self.asgi_app(scope, receive, send)
+
+
+app.add_middleware(ReportAuthMiddleware)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+async def _report_patient(request: Request, authorization: str | None) -> dict[str, Any]:
+    user = getattr(request.state, "report_patient", None)
+    if user is None:
+        user = await _resolve_authenticated_user(authorization)
+    if str(user.get("role", "")).upper() != "PATIENT":
+        raise HTTPException(status_code=403, detail="Only patients can analyze their own reports.")
+    return user
 
 
 def _require_admin(user: dict[str, Any]) -> None:
@@ -764,11 +732,16 @@ async def remove_portal_health_content(
 
 
 @app.get("/api/v1/ai/portal/providers")
-def get_portal_providers(
+async def get_portal_providers(
     lat: float | None = Query(default=None, ge=-90.0, le=90.0),
     lng: float | None = Query(default=None, ge=-180.0, le=180.0),
+    authorization: str | None = Header(default=None),
 ) -> list[dict[str, Any]]:
-    return list_custom_providers(lat=lat, lng=lng)
+    include_unverified = False
+    if authorization:
+        user = await _resolve_authenticated_user(authorization)
+        include_unverified = str(user.get("role", "")).upper() == "ADMIN"
+    return list_custom_providers(lat=lat, lng=lng, include_unverified=include_unverified)
 
 
 @app.post("/api/v1/ai/portal/providers")
@@ -807,8 +780,8 @@ async def post_portal_invitation(
 ) -> dict[str, Any]:
     user = await _resolve_authenticated_user(authorization)
     role = str(user.get("role", "")).upper()
-    if role not in {"PATIENT", "ADMIN"}:
-        raise HTTPException(status_code=403, detail="Only patient or administrator accounts can invite caretakers.")
+    if role != "PATIENT":
+        raise HTTPException(status_code=403, detail="Only patient accounts can invite caretakers.")
     try:
         return create_caretaker_invitation(
             patient_email=str(user["email"]),
@@ -895,38 +868,34 @@ async def generate_caretaker_care_brief(
     if not target:
         raise HTTPException(status_code=404, detail="Authorized patient connection not found.")
 
+    perms = {str(p).upper() for p in (target.get("permissions") or [])}
+    can_view_health = role == "ADMIN" or "HEALTH_SUMMARY" in perms
     active_sos = target.get("activeSos") or []
-    summary_text = (
-        f"Check in calmly with {target['patientName']}. "
-        f"Shared allergies: {target['allergies']}. Latest noted specialty: {target['latestSpecialist']}."
-    )
-    checklist = [
-        f"Keep allergy note accessible: {target['allergies']}",
-        f"Review shared emergency guidance: {target['emergencyNotes']}",
-    ]
+    checklist: list[str] = []
+    if can_view_health:
+        summary_text = (
+            f"Check in calmly with {target['patientName']}. "
+            f"Shared allergies: {target['allergies']}. Latest noted specialty: {target['latestSpecialist']}."
+        )
+        checklist.extend([
+            f"Keep allergy note accessible: {target['allergies']}",
+            f"Review shared emergency guidance: {target['emergencyNotes']}",
+        ])
+    else:
+        summary_text = (
+            f"Connected with {target['patientName']}. "
+            "Health summary details are withheld under current patient consent."
+        )
+        checklist.append("Coordinate calmly with the patient without requesting unconsented clinical records.")
     if active_sos:
         summary_text = f"Urgent check-in requested for {target['patientName']} — verify safety immediately by phone and review local emergency contacts."
         checklist.insert(0, "Call the patient directly and confirm whether emergency services (112 / 911) are needed.")
-
-    prompt = (
-        "Write a calm, non-technical daily check-in brief for an authorized family caretaker (non-diagnostic). "
-        "Return JSON ONLY with keys: summary (2 brief sentences), checklist (array of 3 practical steps).\n"
-        f"Patient: {target['patientName']}, Allergies: {target['allergies']}, "
-        f"Notes: {target['emergencyNotes']}, Specialist: {target['latestSpecialist']}, Active SOS count: {len(active_sos)}"
-    )
-    enriched = await enrich_with_gemini(prompt)
-    model_source = "caretaker-baseline"
-    if enriched and isinstance(enriched.get("summary"), str) and enriched["summary"].strip():
-        summary_text = enriched["summary"].strip()
-        if isinstance(enriched.get("checklist"), list) and enriched["checklist"]:
-            checklist = [str(c)[:200] for c in enriched["checklist"][:4]]
-        model_source = "google-gemini+caretaker-brief"
 
     record_ai_telemetry("CARETAKER_BRIEF", target["relationship"], "HIGH" if active_sos else "LOW")
     return {
         "summary": summary_text,
         "checklist": checklist,
-        "modelSource": model_source,
+        "modelSource": "caretaker-support-guide",
         "disclaimer": "Authorized caregiver support guide only; contact emergency services (112 / 911) for acute medical emergencies.",
     }
 
@@ -934,6 +903,9 @@ async def generate_caretaker_care_brief(
 @app.get("/api/v1/ai/portal/patient-snapshot")
 async def read_patient_snapshot(authorization: str | None = Header(default=None)) -> dict[str, Any]:
     user = await _resolve_authenticated_user(authorization)
+    role = str(user.get("role", "")).upper()
+    if role not in {"PATIENT", "ADMIN"}:
+        raise HTTPException(status_code=403, detail="Only patient or administrator accounts can read patient snapshots.")
     return get_patient_snapshot(str(user["email"]), str(user.get("fullName") or user["email"]))
 
 
@@ -1184,10 +1156,11 @@ async def add_doctor_consultation(
 ) -> dict[str, Any]:
     user = await _resolve_authenticated_user(authorization)
     role = str(user.get("role", "")).upper()
+    if role != "PATIENT":
+        raise HTTPException(status_code=403, detail="Only patients can create a consultation request for themselves.")
     safe_payload = payload.model_dump()
-    if role == "PATIENT":
-        safe_payload["patientEmail"] = str(user["email"])
-        safe_payload["patientName"] = str(user.get("fullName") or payload.patientName)
+    safe_payload["patientEmail"] = str(user["email"])
+    safe_payload["patientName"] = str(user.get("fullName") or "Patient")
     return create_doctor_consultation(safe_payload)
 
 
@@ -1251,22 +1224,6 @@ async def generate_doctor_triage_brief(
     ]
     model_source = "clinical-triage-brief"
 
-    age_str = str(payload.age) if payload.age is not None else "unspecified"
-    enriched = await enrich_with_gemini(
-        "Prepare a concise objective pre-visit clinician prep brief (do NOT state a definitive diagnosis). "
-        "Return JSON ONLY with keys: brief (2 clear clinical preparation sentences), "
-        "keyRisks (array of up to 3 focused clinical risks to screen), focusedQuestions (array of up to 3 history questions).\n"
-        f"Age: {age_str}\nChief complaint: {payload.chiefComplaint}\n"
-        f"Symptoms: {payload.symptomsSummary}\nLab flags: {lab_summary}"
-    )
-    if enriched and isinstance(enriched.get("brief"), str) and enriched["brief"].strip():
-        brief = enriched["brief"].strip()
-        if isinstance(enriched.get("keyRisks"), list) and enriched["keyRisks"]:
-            key_risks = [str(r)[:180] for r in enriched["keyRisks"][:3]]
-        if isinstance(enriched.get("focusedQuestions"), list) and enriched["focusedQuestions"]:
-            focused_questions = [str(q)[:180] for q in enriched["focusedQuestions"][:3]]
-        model_source = "google-gemini+clinical-brief"
-
     record_ai_telemetry("DOCTOR_BRIEF", triage.recommended_specialist, triage.urgency)
 
     if payload.consultationId is not None:
@@ -1307,8 +1264,16 @@ async def proxy_sos_status_update(
             )
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Caretaker service unavailable.") from exc
+    if resp.status_code >= 500:
+        raise HTTPException(status_code=503, detail="Caretaker service temporarily unavailable.")
     if resp.status_code >= 400:
-        detail = resp.text or f"Failed to update SOS status ({resp.status_code})."
+        detail = f"Failed to update SOS status ({resp.status_code})."
+        try:
+            body = resp.json()
+            if isinstance(body, dict) and (body.get("message") or body.get("detail")):
+                detail = str(body.get("message") or body.get("detail"))
+        except Exception:
+            pass
         raise HTTPException(status_code=resp.status_code, detail=detail)
     return resp.json()
 
@@ -1363,6 +1328,7 @@ async def upload_portal_media(
 ) -> dict[str, Any]:
     """Upload a verified clinic, hospital, or physician photo for public discovery pages."""
     user = await _resolve_authenticated_user(authorization)
+    _require_doctor_or_admin(user)
     ext = Path(file.filename or "").suffix.lower()
     if ext not in IMAGE_EXTENSIONS:
         raise HTTPException(status_code=400, detail="Unsupported image format. Please upload PNG, JPG, JPEG, or WEBP.")
@@ -1408,7 +1374,7 @@ async def get_nearby_doctors(
     city: str = Query(default="", max_length=100),
     radiusKm: float = Query(default=35.0, ge=1.0, le=200.0),
 ) -> list[dict[str, Any]]:
-    """Combine portal physicians and nearby hospital directory doctors ordered by proximity and specialty match."""
+    """Combine reviewed portal physicians and provider-directory doctors by proximity and specialty."""
     portal_docs = list_doctor_directory(lat=lat, lng=lng, specialty=specialty)
     for item in portal_docs:
         item["isPortalDoctor"] = True

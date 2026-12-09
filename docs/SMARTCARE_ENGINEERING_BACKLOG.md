@@ -1,10 +1,20 @@
 # SmartCare Engineering Backlog
 
-**Audit date:** 2026-12-09
+**Audit & verification update:** 2026-12-09 (uncommitted Phase B–G worktree atop `feat/smartcare-v2` `9e069de5d366bd3faef615cc0b59a7af9040daa9`)
 
-**Repository:** `feat/smartcare-v2` at `9e069de5d366bd3faef615cc0b59a7af9040daa9`
+**Status:** Living implementation backlog. Seven phases are defined. Phase A is complete. Phases B–F have source, migration, and CI/security automation implementations ready in the working tree, with local verification complete for AI (`38/38` pytest tests), frontend (`25/25` Vitest tests, `tsc`, Vite build), Compose/YAML/hash-lock configs, and `pom.xml`/bash checks. Java compilation/tests (`./mvnw -B verify` under Temurin 17), `postgres-integration`, CodeQL (`python`/`java-kotlin`/`javascript-typescript`), and Trivy/`pip-audit`/SBOM/provenance CI jobs require pushing changes to run on GitHub Actions. Phase G production-readiness blockers are recorded below and in [docs/testing.md](testing.md) and [docs/security.md](security.md).
 
-**Status:** Audit and proposed backlog; every item is **Not Started**.
+### Phase checkpoint
+
+| Phase | Scope | Current state |
+|---|---|---|
+| A | Audit and technical plan | **Complete**: repository audit and prioritized backlog recorded. |
+| B | Configuration fixes | **Implemented; Java CI pending**: profiles, Hibernate `validate`, isolated `test` DB config, PostgreSQL `verify-full` production TLS, and `api-gateway` bounded request/response limits + traversal checks + `/api/v1/admin/**` routing are in place; Java execution remains blocked locally without JDK 17 `javac`. |
+| C | User Service | **Implemented; Java CI pending**: bounded pagination, `ErrorResponse` Problem Details + `RequestCorrelationFilter`, `OpenApiConfiguration`, `USER_SERVICE_API.md`, and Spring Boot 4.2 test compile fixes (`UserServiceApplicationTests`, `UserServiceTest`) are ready; Maven `verify` awaits Temurin 17 CI. |
+| D | Security foundation | **P0/P1 source fixes implemented & AI/UI verified; ADR 0001 open**: doctor profile-by-id access denied, unverified providers/doctors hidden from public listings & triage queue claiming, SOS `NOT_SENT` truthfulness enforced, AI `NameError`/SQLite lock/`DEFAULT_DB_PATH` isolation/`upload_portal_media` RBAC fixed, frontend Bearer forwarding & `AssessmentResultPage` hook crash fixed. Full ADR 0001 token lifecycle/revocation/cookies/MFA/verified contact require product decisions before rollout. |
+| E | Database and testing | **Implemented; PostgreSQL CI pending**: versioned Flyway `V1`/`V2` schemas matching JPA entities, separate runtime DML vs migrator roles, `HospitalServiceIntegrationTests` seed fix, and PostgreSQL CI job configured; PostgreSQL CI execution, backup/restore drills, and populated-DB migration rehearsal remain unverified locally. |
+| F | Engineering automation | **Implemented; CI execution & repo settings pending**: SHA-pinned actions on Node 24-safe versions, Python 3.12 lock alignment, CodeQL Python addition (`codeql.yml`), `security.yml` (`pip-audit`, `npm audit`, Trivy vuln/secret/misconfig/container scans, CycloneDX SBOMs, `attest-build-provenance`), hardened `ai-service/Dockerfile`, and `docker-compose*.yml` checks passed locally; live CI run & GitHub branch protection rules require admin/push authorization. |
+| G | Final audit | **Complete (assessment recorded)**: post-edit checks run locally across frontend, AI, Compose, YAML/XML, bash, and `git diff --check`; exact production-readiness gaps and external dependencies documented cleanly in [docs/testing.md](testing.md) and [docs/development-status.md](development-status.md). |
 
 **Scope:** Read-only review of the checked-out source, configuration, tests and deployment files. This document is the only file created for this audit. The pre-existing deletion of `Screenshot_20261208_224109.png` was left untouched.
 
@@ -22,13 +32,13 @@ The first release gate should close the confirmed patient-data authorization pat
 
 The confirmed-defect register contains **11 items**: 2 Critical, 8 High, and 1 Medium. Roadmap tasks: **P0 9**, **P1 8**, **P2 7**, **P3 3**, **P4 1** (28 total; BUG-11 remediation is included in OPS-01). Separate roadmap items cover missing capabilities and architectural risks; those are not counted as confirmed defects.
 
-### Audit evidence and limitations
+### Verification evidence & blockers (updated 2026-12-09)
 
-- Branch and commit were verified as recorded above. `git status` showed the pre-existing screenshot deletion; no other tracked changes were present before writing this backlog.
-- Frontend verification completed: Vitest reported **19 tests passed** and `npm run build` completed successfully. Vitest emitted jsdom `window.scrollTo` warnings; these did not fail the run.
-- Python verification was attempted with `PYTHONPATH=. timeout 45s pytest -q` and timed out (exit 124) without a test result. Investigate test collection/dependency startup before treating Python tests as green.
-- Maven tests were not run: the wrapper could not create its default Maven cache under `/home/NUMAN-KHAN/.m2` in this restricted environment. This is an environment limitation, not a test failure.
-- No live production environment, cloud account, database instance, email/SMS provider, or external identity configuration was available. Findings about behavior are based on repository code. No claim of legal or security compliance is made.
+- Baseline commit `9e069de5d366bd3faef615cc0b59a7af9040daa9` previously failed CI run `48238900073` in `hospital-service` (`HospitalServiceIntegrationTests`); fixes in the current worktree address that failure plus `UserServiceApplicationTests`, `UserServiceTest`, and gateway `/api/v1/admin/**` routing.
+- Frontend verification passed after final edits: **25/25** Vitest tests, `tsc --noEmit`, and Vite production build (`npm run build`).
+- AI service verification passed after final edits: **38/38** pytest tests (0 warnings) under both Python 3.12.13 (hash-locked install matching `ai-service/Dockerfile`, 1.41s) and Python 3.14.10 (1.57s), plus `python -m compileall -q app tests`.
+- Infrastructure/config verification passed after final edits: `docker compose config --quiet` (base + prod overlay), `bash -n database/02_create_service_roles.sh`, XML parse of all `pom.xml` files, YAML validation across `.github/workflows/*.yml` and `.github/security/*.yaml`, `requirements.txt` hash-lock format verification (33 packages, 693 sha256 hashes), and `git diff --check`.
+- Java Maven compilation/tests (`./mvnw -B verify`), PostgreSQL integration CI, live Docker builds, Trivy/pip-audit/CodeQL/provenance CI execution, backup/restore drills, GitHub branch protection (`main` and `feat/smartcare-v2` currently return 404 unprotected), ADR 0001 policy decisions, external email/SMS/provider workflows, and legal/clinical reviews remain unverified or externally dependent. No claim of legal, clinical, or regulatory compliance is made.
 
 ## Current implementation assessment
 
@@ -267,7 +277,7 @@ Assumptions: PostgreSQL is intended as the durable operational store; the Python
 
 #### BUG-01 — Remove demo health data from production initialization
 
-- **Priority / severity / effort:** P0 / Critical / M. **Status:** Not Started.
+- **Priority / severity / effort:** P0 / Critical / M. **Status:** In Progress (startup has no synthetic patient/consent data; explicit fixtures are blocked unless environment is development/test; production-profile startup coverage remains).
 - **Affected files/modules:** `ai-service/app/main.py`, `ai-service/app/portal_store.py`; optional dev fixture module under `ai-service/tests/fixtures/` (new).
 - **Scope and evidence:** `ai-service/app/main.py:109-112`; `ai-service/app/portal_store.py:294-338`. Preserve safe reference content only if explicitly approved; never seed a real-looking patient, account, accepted caregiver consent, or health snapshot in a deployable profile.
 - **API and data:** Add an explicit development-only fixture command/profile. Add a versioned SQLite migration or remove SQLite as production storage under ARCH-03. Delete seeded patient/link rows in affected databases only after a reviewed, backed-up data cleanup plan; do not silently delete user-created rows.
@@ -279,19 +289,19 @@ Assumptions: PostgreSQL is intended as the durable operational store; the Python
 
 #### BUG-02 — Enforce one-way caregiver-consent transitions
 
-- **Priority / severity / effort:** P0 / Critical / M. **Status:** Not Started.
+- **Priority / severity / effort:** P0 / Critical / M. **Status:** In Progress (one-way conditional transitions; patient-only invite/scope control; caregiver-only accept/decline; no data scopes by default; append-only event history with revisions and timestamps; full role/state matrix remains).
 - **Affected files/modules:** `ai-service/app/portal_store.py`, `ai-service/app/main.py`; consent migration/test modules under `ai-service/` (new).
 - **Scope and evidence:** `ai-service/app/portal_store.py:801-846`.
-- **API and data:** Treat invitation status as a state machine. Suggested states: `PENDING`, `ACCEPTED`, `DECLINED`, `REVOKED`, `EXPIRED`. Reacceptance after revoke must require a new patient-created invitation with a new ID and consent revision. Persist `created_at`, `responded_at`, `revoked_at`, actor IDs, scopes, and revision; do not overwrite historical consent events.
+- **API and data:** Treat invitation status as a state machine. Suggested states: `PENDING`, `ACCEPTED`, `DECLINED`, `REVOKED`, `EXPIRED`. Reacceptance after revoke must require a new patient-created invitation with a new ID and consent revision. SQLite now records append-only invitation/scope/status events, actor email/role, scopes, revisions, and response/revocation timestamps. Replace email actor keys with durable user IDs as part of CONSENT-01/ARCH-03; do not overwrite historical events.
 - **Security:** Derive acting identity from the verified bearer token; prevent stale invitation IDs from restoring permissions. Audit create/respond/revoke/scope-change events.
 - **Dependencies:** CONSENT-01 defines the complete consent model.
-- **Tests:** State-machine unit tests plus API authorization tests for every transition, stale/replayed IDs, cross-user actions, and revocation propagation.
+- **Tests:** Focused tests cover patient/caregiver/admin authority, revocation, scope changes, no-scope defaults, append-only event triggers, and revision/timestamp order. Full transition and cross-user API matrix remains.
 - **Acceptance:** Tests cover every allowed/denied transition, cross-user attempts, stale IDs, duplicate requests, and the invariant that a revoked invitation never returns to accepted. Revoke takes effect in the next authorization check.
 - **Rollback:** Keep the previous schema fields readable during deployment; deny access on ambiguous legacy states and require a new invitation.
 
 #### BUG-03 — Limit doctor access to an authorized care relationship
 
-- **Priority / severity / effort:** P0 / High / M. **Status:** Not Started.
+- **Priority / severity / effort:** P0 / High / M. **Status:** In Progress (role-only doctor access denied; patient self-access remains; unrelated-doctor regression added, Java execution pending Maven availability).
 - **Affected files/modules:** `backend/patient-service/src/main/java/com/smartcare/patient/controller/PatientController.java`; patient service authorization tests (new).
 - **Scope and evidence:** `backend/patient-service/src/main/java/com/smartcare/patient/controller/PatientController.java:72-78`.
 - **API and data:** Keep `GET /api/v1/patients/{id}/profile` only for a verified doctor with an active care relationship and an allowed purpose; patient self-access remains `GET /api/v1/patients/me/profile`. Resolve assignments through an authoritative encounter/referral/consent service, not a caller-supplied doctor ID. Return `403` for an authenticated but unrelated doctor and avoid existence leaks where policy requires `404`.
@@ -303,19 +313,19 @@ Assumptions: PostgreSQL is intended as the durable operational store; the Python
 
 #### BUG-04 — Authenticate and gate report analysis data transfer
 
-- **Priority / severity / effort:** P0 / High / M. **Status:** Not Started.
+- **Priority / severity / effort:** P0 / High / M. **Status:** In Progress (patient authentication runs at ASGI entry before body parsing; local-only report parsing and upload signature checks are enforced; other PHI-bearing Gemini prompts are disabled pending per-user processor consent).
 - **Affected files/modules:** `ai-service/app/main.py`, `ai-service/app/gemini_client.py`; report authorization/consent tests under `ai-service/tests/` (new).
 - **Scope and evidence:** `ai-service/app/main.py:342-407`; outbound call in `ai-service/app/gemini_client.py:102-147`.
-- **API and data:** Require a valid patient session for `POST /api/v1/ai/reports/analyze` and `/analyze-text`; bind results to the authenticated patient. Add an explicit purpose/consent decision before external processing. Validate MIME, size, extension, and file signature; return a stable error schema. Do not persist the source file by default. Return an assessment ID, model/processor metadata, limitations, and deletion/retention policy.
+- **API and data:** Require a valid patient session for `POST /api/v1/ai/reports/analyze` and `/analyze-text`; bind results to the authenticated patient. Until an explicit purpose/consent decision exists, keep patient reports, symptoms, diet context, and authorized caregiver/clinician health summaries out of Gemini; use local baselines. Validate report MIME, size, extension, and file signature; return a stable error schema. Do not persist the source file by default. Return an assessment ID, model/processor metadata, limitations, and deletion/retention policy.
 - **Security:** Redact request/exception logs; never include report text in telemetry. Use per-user rate limits, malware scanning, strict timeouts, and a documented processor/region/retention configuration. If consent or processor configuration is absent, fail closed or provide a clearly scoped local-only path.
 - **Dependencies:** ID-01, CONSENT-01, AI-01.
-- **Tests:** FastAPI tests for anonymous rejection before body processing, MIME/size validation, consent gate, mock Gemini non-invocation, timeout, and log redaction.
+- **Tests:** Focused tests cover no body read before anonymous rejection, malformed PDF signature, local parsing, and non-invocation of Gemini for health context; consent, timeout, and log-redaction coverage remain.
 - **Acceptance:** Anonymous requests are rejected before reading/uploading the body; unauthorized patient IDs cannot be injected; MIME spoofing, oversized content, timeouts, and disabled external processing are tested. A mock Gemini client confirms no call occurs without consent and logs contain no document text.
 - **Rollback:** Disable external report analysis via a server-side feature flag while leaving report retrieval and deletion available.
 
 #### BUG-05 — Apply consent scopes to every caregiver field
 
-- **Priority / severity / effort:** P0 / High / S. **Status:** Not Started.
+- **Priority / severity / effort:** P0 / High / S. **Status:** In Progress (phone is scope-gated, patient email is redacted in caregiver and invitation responses, new invites grant no data scopes by default; complete list/detail/export scope-matrix remains).
 - **Affected files/modules:** `ai-service/app/portal_store.py`, caregiver API response DTO/route in `ai-service/app/main.py`; scope tests (new).
 - **Scope and evidence:** `ai-service/app/portal_store.py:849-907`.
 - **API and data:** Filter phone, email, health summary, and SOS details separately by explicit consent scope. Add a narrowly named `CONTACT_DETAILS` scope only if product/legal review approves it; otherwise suppress phone. Return a stable redacted shape rather than filling unauthorized fields.
@@ -327,7 +337,7 @@ Assumptions: PostgreSQL is intended as the durable operational store; the Python
 
 #### BUG-06 — Protect triage-case assignment and specialty eligibility
 
-- **Priority / severity / effort:** P0 / High / S. **Status:** Not Started.
+- **Priority / severity / effort:** P0 / High / S. **Status:** In Progress (specialty check and conditional owner update added; concurrency/security tests and patient-relationship checks pending).
 - **Affected files/modules:** `ai-service/app/main.py`, `ai-service/app/portal_store.py`; triage claim tests (new).
 - **Scope and evidence:** `ai-service/app/portal_store.py:1595-1634`.
 - **API and data:** Replace direct claim-by-ID with `POST /api/v1/doctor/triage/{caseId}/claim`; atomically claim only an unassigned case for an authorized specialty. Persist `assigned_doctor_id`, `claimed_at`, assignment version, and reason. Do not encode queue ownership as a magic email string.
@@ -339,7 +349,7 @@ Assumptions: PostgreSQL is intended as the durable operational store; the Python
 
 #### BUG-07 — Derive consultation patient identity from the authenticated user
 
-- **Priority / severity / effort:** P0 / High / S. **Status:** Not Started.
+- **Priority / severity / effort:** P0 / High / S. **Status:** In Progress (patient-only creation and server-derived identity added; spoofing regression passes in focused tests).
 - **Affected files/modules:** `ai-service/app/main.py`, `ai-service/app/portal_store.py`; consultation API tests (new).
 - **Scope and evidence:** `ai-service/app/main.py:1180-1191`; `ai-service/app/portal_store.py:1535-1592`.
 - **API and data:** Permit patient self-booking only on the patient route and ignore/reject `patientEmail` and `patientName` supplied in the request. Caregiver-created bookings need an explicit active patient authorization and a separate API with server-resolved patient ID. Provider-created referrals require a verified relationship and attributable actor.
@@ -351,7 +361,7 @@ Assumptions: PostgreSQL is intended as the durable operational store; the Python
 
 #### BUG-08 — Make SOS delivery status truthful
 
-- **Priority / severity / effort:** P0 / High / M. **Status:** Not Started.
+- **Priority / severity / effort:** P0 / High / M. **Status:** In Progress (API and UI state NOT_SENT/no contact and Java regression assertion updated; durable delivery remains unimplemented and Java execution is pending Maven availability).
 - **Affected files/modules:** `backend/caretaker-service/src/main/java/com/smartcare/caretaker/controller/CaretakerController.java`; outbox/worker module (new, existing service first).
 - **Scope and evidence:** `backend/caretaker-service/src/main/java/com/smartcare/caretaker/controller/CaretakerController.java:102-141`.
 - **API and data:** Return `202 Accepted` with `alertId`, `status: QUEUED`, and actual delivery-attempt status. Create a durable `notification_outbox` event in the same transaction as the SOS record. A worker sends through configured channels and records attempts, provider reference, delivered/failed time, and retry count. Return a sent/delivered count only from recorded provider acknowledgements; distinguish queued, sent, delivered, and acknowledged. Until delivery is implemented, response and UI must clearly say no caregiver has been notified. Preserve the current emergency-services disclaimer.
@@ -363,7 +373,7 @@ Assumptions: PostgreSQL is intended as the durable operational store; the Python
 
 #### BUG-09 — Define SOS transitions and caregiver acknowledgment
 
-- **Priority / severity / effort:** P1 / Medium / S. **Status:** Not Started.
+- **Priority / severity / effort:** P1 / Medium / S. **Status:** In Progress (patient status regressions are blocked; caregiver acknowledgement remains unimplemented).
 - **Affected files/modules:** `backend/caretaker-service/src/main/java/com/smartcare/caretaker/controller/CaretakerController.java`; SOS transition tests (new).
 - **Scope and evidence:** `backend/caretaker-service/src/main/java/com/smartcare/caretaker/controller/CaretakerController.java:144-167`.
 - **API and data:** Define legal transitions such as `ACTIVE → ACKNOWLEDGED → RESOLVED` and an explicit cancellation/false-alarm transition. Add `POST /api/v1/sos/{id}/acknowledgements` for a linked, consent-authorized caregiver; keep resolution authority explicit. Set and clear timestamps only on their matching transitions; use optimistic versioning.
@@ -375,7 +385,7 @@ Assumptions: PostgreSQL is intended as the durable operational store; the Python
 
 #### BUG-10 — Remove unverified provider claims and production demo listings
 
-- **Priority / severity / effort:** P0 / High / M. **Status:** Not Started.
+- **Priority / severity / effort:** P0 / High / M. **Status:** In Progress (demo seeds disabled outside dev; unverified admin entries are hidden publicly and have no default rating; legacy boolean-only claims are demoted without deleting records; full verification workflow remains).
 - **Affected files/modules:** `backend/hospital-service/src/main/java/com/smartcare/hospital/config/HospitalDataSeeder.java`, `ai-service/app/portal_store.py`; provider verification workflow in existing provider domain (new).
 - **Scope and evidence:** `backend/hospital-service/src/main/java/com/smartcare/hospital/config/HospitalDataSeeder.java:18-73`; `ai-service/app/portal_store.py:973-994,999-1054`.
 - **API and data:** Make seeders explicit development/test fixtures, disabled by default. Replace boolean `verified`/`source=VERIFIED` with `verification_status`, verifier, evidence source, verified timestamp, expiry, and review state. `POST /api/v1/admin/providers` creates `PENDING_REVIEW`; only an authorized verification action may publish a verified listing. Clearly label imported, self-submitted, and verified records.
@@ -389,19 +399,19 @@ Assumptions: PostgreSQL is intended as the durable operational store; the Python
 
 #### ID-01 — Establish verified identity and session lifecycle
 
-- **Priority / severity / effort:** P1 / High / L. **Status:** Not Started.
+- **Priority / severity / effort:** P1 / High / L. **Status:** In Progress (Supabase exchange now checks configured issuer/audience, signature, expiry, authenticated role, subject, and non-anonymous status; verified-contact lookup, session revocation, cookies, and recovery remain).
 - **Affected files/modules:** `frontend/src/context/AuthContext.tsx`, user-service auth/JWT modules, Java JWT filters; session/verification migrations and endpoints (new in owning auth service).
-- **Scope and evidence:** `frontend/src/context/AuthContext.tsx:16-17,40-94,119-146`; user-service JWT code; service filters accept signed role claims until token expiry. Supabase token exchange currently extracts email without validating all issuer/audience/email-verification conditions: verify against the actual project configuration before enabling external login.
+- **Scope and evidence:** `frontend/src/context/AuthContext.tsx:16-17,40-94,119-146`; user-service JWT code; service filters accept signed role claims until token expiry. Supabase exchange validation now requires configured `SUPABASE_URL` and audience; email-confirmation status is not asserted from a nonstandard access-token claim and still needs an Auth server verification path.
 - **API and data:** Add a documented challenge/verification flow (`POST /api/v1/auth/verification-challenges`, `/verify`, `/resend`) and account recovery with rate limits. Require verified email and/or mobile before enabling sensitive actions. Add session records with `jti`, issue/expiry/revocation, device metadata, and token version; expose `POST /api/v1/auth/sessions`, `DELETE /api/v1/auth/sessions/{id}`, and refresh/revoke behavior. Validate issuer, audience, signature, expiry, subject, and verified contact claims for federated tokens. Prefer Secure, HttpOnly, SameSite cookies via a BFF; if bearer tokens remain in the SPA, adopt short-lived access tokens and protected refresh handling.
 - **Security:** Do not store long-lived bearer/refresh tokens in `localStorage`. Add MFA for privileged staff, password reset protections, credential-stuffing controls, account lockout/recovery, and role-change revocation. Avoid logging secrets or OTPs.
 - **Dependencies:** None; coordinate with all services that validate JWTs.
-- **Tests:** Identity integration/security tests for verification, OTP throttling/replay, recovery anti-enumeration, MFA, token claims, revocation, key rotation, and federated issuer/audience mismatch.
+- **Tests:** Added service-level valid-claim and wrong issuer/audience/anonymous token cases; Java execution is pending Maven availability. Identity tests for verification, OTP throttling/replay, recovery anti-enumeration, MFA, revocation, and key rotation remain.
 - **Acceptance:** Tests prove unverified accounts cannot access sensitive workflows, password/role changes revoke or rotate sessions, logout/revocation blocks tokens promptly across services, federated issuer/audience mismatch fails, and recovery throttles abuse. Document key rotation and emergency revocation.
 - **Rollback:** Feature-flag new verification requirements by account cohort; keep old tokens accepted only for a short, measured migration window with an explicit expiry.
 
 #### CONSENT-01 — Make patient authorization explicit, scoped, and auditable
 
-- **Priority / severity / effort:** P1 / High / L. **Status:** Not Started.
+- **Priority / severity / effort:** P1 / High / L. **Status:** In Progress (interim SQLite event history and no-scope invitation defaults added; canonical service ownership, durable user IDs, complete policy matrix, and migration remain).
 - **Affected files/modules:** Patient/caregiver routes in `ai-service/app/main.py` and `ai-service/app/portal_store.py` during migration; canonical authorization module and migration under existing patient/caregiver domain (new).
 - **Scope:** Replace implicit caregiver/doctor access and SQLite copied consent state with a canonical, versioned authorization service/data model. Include grantor, grantee, relationship, purpose, categories/scopes, start/end, status, consent text/version, capture method, timestamps, withdrawal, and actor. Define policy for emergency “break glass” access with reason, alert, audit, and review.
 - **API and data:** `POST /api/v1/patients/me/authorizations`; `GET /api/v1/patients/me/authorizations`; `PATCH /api/v1/patients/me/authorizations/{id}` for revoke/scope update; invite response endpoints; `GET /api/v1/caregiver/patients` must return fields derived from active scopes. Use durable user IDs, not email as identity. Add indexes on grantee/status and grantor/status after query-plan review.
@@ -413,33 +423,33 @@ Assumptions: PostgreSQL is intended as the durable operational store; the Python
 
 #### OPS-01 — Persist and recover operational data
 
-- **Priority / severity / effort:** P1 / High / M. **Status:** Not Started.
-- **Affected files/modules:** `docker-compose.yml`, `ai-service/app/portal_store.py`, `ai-service/Dockerfile`, `database/`; production storage/backup manifests and versioned migrations (new).
+- **Priority / severity / effort:** P1 / High / M. **Status:** In Progress (named runtime volumes and forward-only Flyway V1 migrations for five Java services added; isolated migration-history schemas and PostgreSQL CI coverage are configured; existing-schema baselines, backup, restore and retention verification remain).
+- **Affected files/modules:** `docker-compose.yml`, `ai-service/.dockerignore`, `ai-service/app/portal_store.py`, `ai-service/app/ml_triage.py`, `ai-service/Dockerfile`, `database/`; production storage/backup manifests and versioned migrations (new).
 - **Scope and evidence:** `docker-compose.yml` has no PostgreSQL data volume and no durable AI SQLite/upload mount; SQLite path is `ai-service/app/portal_store.py:15-21`.
-- **API and data:** Add managed persistent PostgreSQL storage in deployed environments, private durable object storage for media/documents, and an explicit upload retention policy. Keep SQLite for local development or disposable cache/test use only; migrate authoritative portal data to a service-owned PostgreSQL schema before horizontally scaling AI instances. Add schema migrations with version history rather than relying on `CREATE IF NOT EXISTS` and ad hoc `ALTER TABLE` in `ai-service/app/portal_store.py:99-283`.
+- **API and data:** Add managed persistent PostgreSQL storage in deployed environments, private durable object storage for media/documents, and an explicit upload retention policy. Keep SQLite for local development or disposable cache/test use only; migrate authoritative portal data to a service-owned PostgreSQL schema before horizontally scaling AI instances. Java service schemas now use Flyway versioned migrations; portal SQLite migrations remain separate work.
 - **Security:** Encrypt at rest and in transit, separate backup access, apply least-privilege application roles, and document deletion/retention by data class.
 - **Dependencies:** Data ownership/design (ARCH-03); schedule provider data migration before retiring SQLite writes.
-- **Tests:** Migration tests on empty/populated databases, container restart persistence, backup restore drill, object retention, and RPO/RTO evidence.
+- **Tests:** CI is configured to run service migrations and integration suites against empty PostgreSQL schemas using service-specific runtime and migrator roles; this workflow has not yet run. Populated-schema baseline checks, container restart persistence, backup restore drill, object retention, and RPO/RTO evidence remain.
 - **Acceptance:** Automated backup completes, point-in-time recovery is enabled where supported, a restore drill to an isolated environment meets approved RPO/RTO, migrations run forward on an empty and populated test database, and container replacement does not lose data.
 - **Rollback:** Keep verified backups and dual-read/controlled migration checkpoints; never dual-write indefinitely without reconciliation.
 
 #### SEC-01 — Isolate service credentials and network exposure
 
-- **Priority / severity / effort:** P1 / High / M. **Status:** Not Started.
-- **Affected files/modules:** `docker-compose.yml`, `.env.example`, `backend/api-gateway/src/main/resources/application.properties`, and the `application.properties` files under `backend/user-service/src/main/resources/`, `backend/patient-service/src/main/resources/`, `backend/hospital-service/src/main/resources/`, `backend/caretaker-service/src/main/resources/`, and `backend/health-service/src/main/resources/`.
+- **Priority / severity / effort:** P1 / High / M. **Status:** In Progress (Compose provisions separate runtime and migrator logins; runtime DML is limited to each service's schema; production TLS overlay publishes only the gateway; actual grants and existing-volume provisioning remain unverified).
+- **Affected files/modules:** `docker-compose.yml`, `docker-compose.prod.yml`, `.env.example`, `database/02_create_service_roles.sh`, `backend/api-gateway/src/main/resources/application.properties`, and the `application.properties` files under `backend/user-service/src/main/resources/`, `backend/patient-service/src/main/resources/`, `backend/hospital-service/src/main/resources/`, `backend/caretaker-service/src/main/resources/`, and `backend/health-service/src/main/resources/`.
 - **Scope and evidence:** Compose supplies the same PostgreSQL credentials to Java services, defaulting to the PostgreSQL superuser; gateway, service, AI, and database ports are host-published. See `docker-compose.yml` and `.env.example`.
-- **API and data:** Create distinct database roles per service/schema with only required DML and migration privileges; use a separate deployment migration identity. Remove host port publishing from internal services in production and expose only the gateway/edge. Keep developer-only port mappings in a dev compose override.
+- **API and data:** Compose now creates separate runtime and migration logins; the migrator owns schemas and tables, while runtime roles receive DML only in their own application schema. Flyway history is isolated in a migration schema. Existing volumes require a reviewed role/schema/grant migration; initialization scripts do not rerun automatically. Use `docker compose -f docker-compose.yml -f docker-compose.prod.yml` to remove host port publishing from internal services and expose only the gateway; serve the static frontend through the deployment edge/CDN.
 - **Security:** Use managed secret injection, rotation, network policy, TLS, non-root containers, read-only filesystems where practical, request-size limits, and dependency/image scanning. Do not treat a shared JWT secret as service identity; plan signing-key rotation/asymmetric verification.
 - **Dependencies:** OPS-01 migration approach and deploy environment inventory.
-- **Tests:** Database grant tests per service, production network exposure check, secret rotation staging drill, and container privilege/config scan.
+- **Tests:** Compose config check confirms only gateway port 8080 is published by the production overlay. The PostgreSQL CI job is configured to run migrations and service tests under separate roles, but has not run; secret rotation staging drill and container privilege/config scan remain.
 - **Acceptance:** Database grants demonstrate one service cannot read/write another service schema; production compose/network inspection shows only intended ingress exposed; secret rotation is exercised in staging without downtime.
 - **Rollback:** Retain a time-boxed dual-credential migration path; revoke old shared credentials after all services are verified.
 
 #### ARCH-01 — Add gateway request bounds and downstream timeouts
 
-- **Priority / severity / effort:** P1 / High / S. **Status:** Not Started.
+- **Priority / severity / effort:** P1 / High / S. **Status:** In Progress (gateway enforces a configurable bounded read, default 10 MiB and max 64 MiB; Java integration verification and edge limit review remain).
 - **Affected files/modules:** `backend/api-gateway/src/main/java/com/smartcare/gateway/controller/GatewayProxyController.java`, gateway configuration, edge deployment configuration (new/ environment-specific).
-- **Scope and evidence:** Gateway reads request bodies into memory using `readAllBytes()` before proxying (`backend/api-gateway/src/main/java/com/smartcare/gateway/controller/GatewayProxyController.java:70-75`); downstream timeouts are not set in the reviewed configuration. The AI report limit is applied after the gateway has buffered the body.
+- **Scope and evidence:** Gateway previously read request bodies with `readAllBytes()` before proxying. `GatewayConfig` already bounds connection/read waits (3s/20s); gateway now rejects request bodies above configurable `GATEWAY_MAX_REQUEST_BYTES` (default 10 MiB, capped at 64 MiB) before forwarding. Confirm production edge limits and assess an overall deadline separately. The AI report's 5 MiB limit still applies downstream.
 - **API and data:** Enforce configurable maximum body sizes at the edge and gateway before buffering, streaming multipart data where supported, and per-route limits. Set connection, response, and total request timeouts; propagate a trace/request ID and map downstream errors to a stable Problem Details response.
 - **Security:** Add per-user/IP rate limits and concurrency caps; avoid retrying non-idempotent requests without idempotency keys. Bound decompressed body size and reject invalid content length.
 - **Dependencies:** Edge/proxy configuration inventory.
@@ -586,7 +596,7 @@ Assumptions: PostgreSQL is intended as the durable operational store; the Python
 
 #### CI-01 — Make builds reproducible and security checks enforceable
 
-- **Priority / severity / effort:** P2 / Medium / M. **Status:** Not Started.
+- **Priority / severity / effort:** P2 / Medium / M. **Status:** In Progress (CI now validates Compose/database scripts and runs a disposable PostgreSQL migration test job; pinned dependencies, secret/container scans, SBOM, signing, and protected deployment gates remain).
 - **Affected files/modules:** `.github/workflows/backend-ci.yml`, `.github/workflows/codeql.yml`, `.github/dependabot.yml`, `backend/Dockerfile.service`, `ai-service/requirements.txt`.
 - **Scope and evidence:** `.github/workflows/backend-ci.yml` and `codeql.yml` exist. `backend/Dockerfile.service` builds with `-DskipTests`; `ai-service/requirements.txt` uses broad version ranges; frontend has a lockfile. Review actual workflow coverage and deployment gates rather than assuming presence equals enforcement.
 - **API/data:** Pin Python transitive dependencies with hashes; use Maven dependency convergence and lock/reporting; pin container base images by digest or controlled update policy; generate SBOM and provenance. Run focused unit/integration/contract tests, migration checks, secret scanning, SAST, dependency/container scans, and build artifact signing in CI.

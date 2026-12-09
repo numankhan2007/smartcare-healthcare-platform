@@ -1,0 +1,9 @@
+ignorefile: .github/security/trivyignore.yaml
+
+scan:
+  skip-dirs:
+    - .git
+    - frontend/node_modules
+    - backend/**/target
+    - ai-service/.venv
+    - ai-service/.pytest_cache

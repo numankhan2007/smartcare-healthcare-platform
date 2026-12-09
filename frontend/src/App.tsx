@@ -171,7 +171,7 @@ export function AppRoutes() {
         <Route path="/help" element={<RequireAuth><AdaptivePatientOrPublic announcement={announcement}><HelpPage /></AdaptivePatientOrPublic></RequireAuth>} />
         <Route path="/symptom-check" element={<RequireAuth><AdaptivePatientOrPublic announcement={announcement}><SymptomCheckPage onAnnounce={setAnnouncement} /></AdaptivePatientOrPublic></RequireAuth>} />
         <Route path="/assessment/:id" element={<RequireAuth><AdaptivePatientOrPublic announcement={announcement}><AssessmentResultPage /></AdaptivePatientOrPublic></RequireAuth>} />
-        <Route path="/reports" element={<RequireAuth><AdaptivePatientOrPublic announcement={announcement}><ReportsPage onAnnounce={setAnnouncement} /></AdaptivePatientOrPublic></RequireAuth>} />
+        <Route path="/reports" element={<RequireAuth allowedRoles={['PATIENT']}><PatientLayout announcement={announcement}><ReportsPage onAnnounce={setAnnouncement} /></PatientLayout></RequireAuth>} />
 
         {/* Area 2: Authenticated Patient Portal (PATIENT Only) */}
         <Route path="/dashboard" element={<RequireAuth allowedRoles={['PATIENT']}><PatientLayout announcement={announcement}><PatientDashboardPage /></PatientLayout></RequireAuth>} />

@@ -21,10 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:patient_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;INIT=CREATE SCHEMA IF NOT EXISTS patient_service",
-        "spring.datasource.username=sa",
-        "spring.datasource.password=",
-        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "spring.jpa.hibernate.ddl-auto=validate",
         "jwt.secret=test-only-jwt-secret-key-with-at-least-32-bytes!"
 })
 @AutoConfigureMockMvc
@@ -65,6 +62,10 @@ class PatientServiceIntegrationTests {
 
         mockMvc.perform(get("/api/v1/patients/10/profile")
                         .header("Authorization", token(99L, "DOCTOR")))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/patients/10/profile")
+                        .header("Authorization", token(10L, "PATIENT")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.allergies").value("Penicillin"));
 

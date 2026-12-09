@@ -6,6 +6,7 @@ import com.smartcare.user.dto.LoginResponse;
 import com.smartcare.user.dto.SupabaseExchangeRequest;
 import com.smartcare.user.dto.UserRegistrationRequest;
 import com.smartcare.user.service.AuthService;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -46,6 +47,7 @@ public class AuthController {
     }
 
     @PostMapping("/change-password")
+    @SecurityRequirement(name = "bearerAuth")
     public ResponseEntity<Map<String, String>> changePassword(
             Authentication authentication,
             @Valid @RequestBody ChangePasswordRequest request

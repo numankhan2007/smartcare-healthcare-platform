@@ -1,6 +1,8 @@
 package com.smartcare.user.exception;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import org.slf4j.MDC;
 
 import java.time.Instant;
 import java.util.Map;
@@ -23,5 +25,31 @@ public record ErrorResponse(
 
     public ErrorResponse(int status, String error, String message, String path, Map<String, String> fieldErrors) {
         this(Instant.now(), status, error, message, path, fieldErrors);
+    }
+
+    /** RFC 9457-compatible aliases retained alongside the existing fields during client migration. */
+    @JsonProperty("type")
+    public String type() {
+        return "about:blank";
+    }
+
+    @JsonProperty("title")
+    public String title() {
+        return error;
+    }
+
+    @JsonProperty("detail")
+    public String detail() {
+        return message;
+    }
+
+    @JsonProperty("instance")
+    public String instance() {
+        return path;
+    }
+
+    @JsonProperty("requestId")
+    public String requestId() {
+        return MDC.get("requestId");
     }
 }

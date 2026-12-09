@@ -6,14 +6,22 @@ on:
       - "backend/**"
       - "frontend/**"
       - "ai-service/**"
-      - ".github/workflows/backend-ci.yml"
+      - "database/**"
+      - "docker-compose*.yml"
+      - ".env.example"
+      - ".github/workflows/**"
+      - ".github/security/**"
   push:
     branches: [main, "develop/**", "feat/**", "fix/**"]
     paths:
       - "backend/**"
       - "frontend/**"
       - "ai-service/**"
-      - ".github/workflows/backend-ci.yml"
+      - "database/**"
+      - "docker-compose*.yml"
+      - ".env.example"
+      - ".github/workflows/**"
+      - ".github/security/**"
 
 permissions:
   contents: read
@@ -22,8 +30,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Java 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"
@@ -35,33 +45,228 @@ jobs:
       - name: Test and package all services
         working-directory: backend
         run: ./mvnw -B verify
+      - name: Collect packaged backend JARs
+        run: |
+          mkdir -p dist-jars
+          find backend -path "*/target/*.jar" ! -name "*.original" -exec cp {} dist-jars/ \;
+          test -n "$(find dist-jars -maxdepth 1 -name '*.jar' -print -quit)"
+      - name: Upload backend JAR artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-jars
+          path: dist-jars/*.jar
+          retention-days: 7
+
+  postgres-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: smartcare
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d smartcare"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DB_URL: jdbc:postgresql://localhost:5432/smartcare
+      POSTGRES_USER: postgres
+      POSTGRES_DB: smartcare
+      PGPASSWORD: postgres-ci-only
+      PGHOST: localhost
+      USER_SERVICE_DB_PASSWORD: user-runtime-ci-only
+      PATIENT_SERVICE_DB_PASSWORD: patient-runtime-ci-only
+      HOSPITAL_SERVICE_DB_PASSWORD: hospital-runtime-ci-only
+      CARETAKER_SERVICE_DB_PASSWORD: caretaker-runtime-ci-only
+      HEALTH_SERVICE_DB_PASSWORD: health-runtime-ci-only
+      USER_SERVICE_MIGRATOR_DB_PASSWORD: user-migrator-ci-only
+      PATIENT_SERVICE_MIGRATOR_DB_PASSWORD: patient-migrator-ci-only
+      HOSPITAL_SERVICE_MIGRATOR_DB_PASSWORD: hospital-migrator-ci-only
+      CARETAKER_SERVICE_MIGRATOR_DB_PASSWORD: caretaker-migrator-ci-only
+      HEALTH_SERVICE_MIGRATOR_DB_PASSWORD: health-migrator-ci-only
+      JWT_SECRET: ci-only-secret-with-more-than-32-characters
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Java 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+          cache-dependency-path: backend/**/pom.xml
+      - name: Create service schemas
+        run: |
+          psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f database/01_init_schemas.sql
+          bash database/02_create_service_roles.sh
+      - name: Test User Service with least-privilege PostgreSQL roles
+        working-directory: backend
+        env:
+          TEST_DB_USERNAME: smartcare_user
+          TEST_DB_PASSWORD: user-runtime-ci-only
+          SPRING_FLYWAY_URL: jdbc:postgresql://localhost:5432/smartcare
+          SPRING_FLYWAY_USER: smartcare_user_migrator
+          SPRING_FLYWAY_PASSWORD: user-migrator-ci-only
+          SPRING_FLYWAY_DEFAULT_SCHEMA: user_service_migrations
+          SPRING_FLYWAY_SCHEMAS: user_service,user_service_migrations
+        run: ./mvnw -B -pl user-service verify
+      - name: Test Patient Service with least-privilege PostgreSQL roles
+        working-directory: backend
+        env:
+          TEST_DB_USERNAME: smartcare_patient
+          TEST_DB_PASSWORD: patient-runtime-ci-only
+          SPRING_FLYWAY_URL: jdbc:postgresql://localhost:5432/smartcare
+          SPRING_FLYWAY_USER: smartcare_patient_migrator
+          SPRING_FLYWAY_PASSWORD: patient-migrator-ci-only
+          SPRING_FLYWAY_DEFAULT_SCHEMA: patient_service_migrations
+          SPRING_FLYWAY_SCHEMAS: patient_service,patient_service_migrations
+        run: ./mvnw -B -pl patient-service verify
+      - name: Test Hospital Service with least-privilege PostgreSQL roles
+        working-directory: backend
+        env:
+          TEST_DB_USERNAME: smartcare_hospital
+          TEST_DB_PASSWORD: hospital-runtime-ci-only
+          SPRING_FLYWAY_URL: jdbc:postgresql://localhost:5432/smartcare
+          SPRING_FLYWAY_USER: smartcare_hospital_migrator
+          SPRING_FLYWAY_PASSWORD: hospital-migrator-ci-only
+          SPRING_FLYWAY_DEFAULT_SCHEMA: hospital_service_migrations
+          SPRING_FLYWAY_SCHEMAS: hospital_service,hospital_service_migrations
+        run: ./mvnw -B -pl hospital-service verify
+      - name: Test Caretaker Service with least-privilege PostgreSQL roles
+        working-directory: backend
+        env:
+          TEST_DB_USERNAME: smartcare_caretaker
+          TEST_DB_PASSWORD: caretaker-runtime-ci-only
+          SPRING_FLYWAY_URL: jdbc:postgresql://localhost:5432/smartcare
+          SPRING_FLYWAY_USER: smartcare_caretaker_migrator
+          SPRING_FLYWAY_PASSWORD: caretaker-migrator-ci-only
+          SPRING_FLYWAY_DEFAULT_SCHEMA: caretaker_service_migrations
+          SPRING_FLYWAY_SCHEMAS: caretaker_service,caretaker_service_migrations
+        run: ./mvnw -B -pl caretaker-service verify
+      - name: Test Health Service with least-privilege PostgreSQL roles
+        working-directory: backend
+        env:
+          TEST_DB_USERNAME: smartcare_health
+          TEST_DB_PASSWORD: health-runtime-ci-only
+          SPRING_FLYWAY_URL: jdbc:postgresql://localhost:5432/smartcare
+          SPRING_FLYWAY_USER: smartcare_health_migrator
+          SPRING_FLYWAY_PASSWORD: health-migrator-ci-only
+          SPRING_FLYWAY_DEFAULT_SCHEMA: health_service_migrations
+          SPRING_FLYWAY_SCHEMAS: health_service,health_service_migrations
+        run: ./mvnw -B -pl health-service verify
 
   frontend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - working-directory: frontend
+      - name: Install dependencies
+        working-directory: frontend
         run: npm ci
-      - working-directory: frontend
+      - name: Run frontend tests
+        working-directory: frontend
         run: npm test
-      - working-directory: frontend
+      - name: Build frontend bundle
+        working-directory: frontend
         run: npm run build
+      - name: Upload frontend dist artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 7
 
   ai-service:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Python 3.12 (aligned with ai-service/Dockerfile)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: pip
           cache-dependency-path: ai-service/requirements.txt
-      - working-directory: ai-service
-        run: python -m pip install -r requirements.txt
-      - working-directory: ai-service
+      - name: Install hash-locked dependencies
+        working-directory: ai-service
+        run: python -m pip install --require-hashes -r requirements.txt
+      - name: Run AI service tests
+        working-directory: ai-service
         run: PYTHONPATH=. pytest -q
+
+  configuration:
+    runs-on: ubuntu-latest
+    env:
+      DB_PASSWORD: ci-validation-only
+      USER_SERVICE_DB_PASSWORD: ci-validation-only
+      PATIENT_SERVICE_DB_PASSWORD: ci-validation-only
+      HOSPITAL_SERVICE_DB_PASSWORD: ci-validation-only
+      CARETAKER_SERVICE_DB_PASSWORD: ci-validation-only
+      HEALTH_SERVICE_DB_PASSWORD: ci-validation-only
+      USER_SERVICE_MIGRATOR_DB_PASSWORD: ci-validation-only
+      PATIENT_SERVICE_MIGRATOR_DB_PASSWORD: ci-validation-only
+      HOSPITAL_SERVICE_MIGRATOR_DB_PASSWORD: ci-validation-only
+      CARETAKER_SERVICE_MIGRATOR_DB_PASSWORD: ci-validation-only
+      HEALTH_SERVICE_MIGRATOR_DB_PASSWORD: ci-validation-only
+      JWT_SECRET: ci-only-secret-with-more-than-32-characters
+      DB_HOST: postgres.example.test
+      DB_PORT: 5432
+      DB_NAME: smartcare
+      POSTGRES_CA_CERT_FILE: /tmp/smartcare-postgres-ca.pem
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare Compose-only CA path placeholder
+        run: printf 'CI config placeholder; not a certificate\n' > "$POSTGRES_CA_CERT_FILE"
+      - name: Validate Compose configurations
+        run: |
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+      - name: Validate database initialization script syntax
+        run: bash -n database/02_create_service_roles.sh
+      - name: Validate workflow YAML and Python hash-lock format
+        run: |
+          python3 - <<'PY'
+          import glob, re, sys
+          try:
+              import yaml
+              for path in sorted(glob.glob(".github/workflows/*.yml") + glob.glob(".github/security/*.yaml")):
+                  with open(path, encoding="utf-8") as fh:
+                      yaml.safe_load(fh)
+          except ImportError:
+              print("PyYAML not installed in system python; skipping YAML check", file=sys.stderr)
+
+          with open("ai-service/requirements.txt", encoding="utf-8") as fh:
+              lines = fh.read().splitlines()
+          pkg = None
+          hashes = {}
+          for raw in lines:
+              stripped = raw.strip()
+              if not stripped or stripped.startswith("#"):
+                  continue
+              if stripped.startswith("--hash="):
+                  if pkg is None or not re.fullmatch(r"--hash=sha256:[0-9a-f]{64}(\s*\\)?", stripped):
+                      raise SystemExit(f"Invalid hash line: {raw}")
+                  hashes[pkg] += 1
+              else:
+                  m = re.match(r"^([A-Za-z0-9_.-]+(?:\[[^\]]+\])?)==([^\s\\]+)", stripped)
+                  if not m:
+                      raise SystemExit(f"Unpinned or invalid requirement line: {raw}")
+                  pkg = m.group(1)
+                  hashes[pkg] = 0
+          missing = [p for p, count in hashes.items() if count == 0]
+          if not hashes or missing:
+              raise SystemExit(f"Missing hashes for packages: {missing}")
+          print(f"Validated {len(hashes)} hash-locked Python packages.")
+          PY

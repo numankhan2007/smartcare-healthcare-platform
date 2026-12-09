@@ -17,7 +17,9 @@ from typing import Any
 
 import numpy as np
 
-DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "symptom_training_set.json"
+DATA_PATH = Path(__file__).resolve().parent / "data" / "symptom_training_set.json"
+if not DATA_PATH.exists():
+    DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "symptom_training_set.json"
 
 TOKEN_PATTERN = re.compile(r"[a-z0-9]+")
 

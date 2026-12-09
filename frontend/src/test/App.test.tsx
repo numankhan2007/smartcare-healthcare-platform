@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from '../context/AuthContext';
 import { AppRoutes } from '../App';
@@ -322,15 +322,23 @@ describe('SmartCare Healthcare Platform UI & Journeys', () => {
               }),
           });
         }
-        if (u.includes('/api/v1/users')) {
+        if (u.includes('/api/v1/admin/users')) {
           return Promise.resolve({
             ok: true,
             status: 200,
             text: async () =>
-              JSON.stringify([
-                { id: 1, fullName: 'Arun Patient', email: 'arun@smartcare.health', role: 'PATIENT' },
-                { id: 4, fullName: 'Admin User', email: 'admin@smartcare.health', role: 'ADMIN' },
-              ]),
+              JSON.stringify({
+                  content: [
+                    { id: 1, fullName: 'Arun Patient', email: 'arun@smartcare.health', role: 'PATIENT' },
+                    { id: 4, fullName: 'Admin User', email: 'admin@smartcare.health', role: 'ADMIN' },
+                  ],
+                  page: 0,
+                  size: 100,
+                  totalElements: 2,
+                  totalPages: 1,
+                  first: true,
+                  last: true,
+                }),
           });
         }
         return Promise.resolve({
@@ -493,6 +501,102 @@ describe('SmartCare Healthcare Platform UI & Journeys', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: /access restricted/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /go to your portal/i })).toHaveAttribute('href', '/dashboard');
+  });
+
+  it('loads all admin user pages instead of stopping at the first 100 records', async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) => ({
+      id: index + 1,
+      fullName: `Patient ${index + 1}`,
+      email: `patient${index + 1}@example.test`,
+      phoneNumber: null,
+      role: 'PATIENT' as const,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    }));
+    const pageResponse = (content: typeof firstPage, page: number, last: boolean) => ({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          content,
+          page,
+          size: 100,
+          totalElements: 101,
+          totalPages: 2,
+          first: page === 0,
+          last,
+        }),
+    });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(pageResponse(firstPage, 0, false))
+      .mockResolvedValueOnce(pageResponse([
+        {
+          id: 101,
+          fullName: 'Patient 101',
+          email: 'patient101@example.test',
+          phoneNumber: null,
+          role: 'PATIENT' as const,
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+      ], 1, true));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const users = await smartcareApi.adminListUsers('admin-token');
+
+    expect(users).toHaveLength(101);
+    expect(users.at(-1)?.id).toBe(101);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/api/v1/admin/users?page=0&size=100');
+    expect(String(fetchMock.mock.calls[1][0])).toContain('/api/v1/admin/users?page=1&size=100');
+  });
+
+  it('rejects an incomplete admin user pagination response instead of showing partial results', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        content: [],
+        page: 0,
+        size: 100,
+        totalElements: 101,
+        totalPages: 2,
+        first: true,
+        last: false,
+      }),
+    }));
+
+    await expect(smartcareApi.adminListUsers('admin-token')).rejects.toThrow(
+      'The user directory ended before all pages were loaded.'
+    );
+  });
+
+  it('rejects a premature last-page marker when the response declares more users', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        content: [{
+          id: 1,
+          fullName: 'Patient 1',
+          email: 'patient1@example.test',
+          role: 'PATIENT',
+          phoneNumber: null,
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+        }],
+        page: 0,
+        size: 100,
+        totalElements: 101,
+        totalPages: 2,
+        first: true,
+        last: true,
+      }),
+    }));
+
+    await expect(smartcareApi.adminListUsers('admin-token')).rejects.toThrow(
+      'The user directory ended before all pages were loaded.'
+    );
   });
 
   it('renders role-categorized Admin Users console without role-change dropdowns and allows Add New User', async () => {
@@ -869,5 +973,185 @@ describe('SmartCare Healthcare Platform UI & Journeys', () => {
     expect(screen.getByText(/health summary: permitted/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /voice muted/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /read status/i })).not.toBeInTheDocument();
+  });
+
+  it('forwards patient Bearer token on ReportsPage submission and restricts /reports to PATIENT', async () => {
+    const baseFetch = globalThis.fetch;
+    const fetchSpy = vi.fn().mockImplementation((url: RequestInfo | URL, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes('/api/v1/ai/reports/analyze-text')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              filename: 'pasted-report.txt',
+              summary: 'Parsed locally without external processors.',
+              recommended_specialist: 'General Physician',
+              abnormal_count: 1,
+              markers: [
+                {
+                  key: 'hemoglobin',
+                  name: 'Hemoglobin',
+                  value: 10.8,
+                  unit: 'g/dL',
+                  reference_range: '12.0 - 15.5 g/dL',
+                  status: 'LOW',
+                  plain_explanation: 'Slightly below range.',
+                },
+              ],
+              explained_terms: [],
+              disclaimer: 'Not a medical diagnosis.',
+            }),
+        });
+      }
+      return baseFetch(url, init);
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    window.localStorage.setItem('smartcare_access_token', 'patient-report-jwt');
+    window.localStorage.setItem(
+      'smartcare_user',
+      JSON.stringify({ id: 1, fullName: 'Arun Patient', email: 'arun@smartcare.health', role: 'PATIENT' })
+    );
+
+    const view = render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/reports']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: /load sample cbc & lipid report/i }));
+    fireEvent.click(screen.getByRole('button', { name: /explain medical report/i }));
+
+    await waitFor(() => {
+      const call = fetchSpy.mock.calls.find((c) => String(c[0]).includes('/api/v1/ai/reports/analyze-text'));
+      expect(call).toBeTruthy();
+      const init = call?.[1] as RequestInit | undefined;
+      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer patient-report-jwt');
+    });
+    expect(await screen.findByText(/parsed locally without external processors/i)).toBeInTheDocument();
+    view.unmount();
+
+    window.localStorage.setItem('smartcare_access_token', 'doctor-jwt');
+    window.localStorage.setItem(
+      'smartcare_user',
+      JSON.stringify({ id: 2, fullName: 'Dr Kavya', email: 'dr.kavya@smartcare.health', role: 'DOCTOR' })
+    );
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/reports']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AuthProvider>
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: /access restricted/i })).toBeInTheDocument();
+  });
+
+  it('loads AssessmentResultPage from async symptom history without React hook order errors', async () => {
+    const baseFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: RequestInfo | URL, init?: RequestInit) => {
+        const u = String(url);
+        if (u.includes('/api/v1/patients/me/assessments')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify([
+                {
+                  id: 42,
+                  symptoms: 'Migraine headache for 3 days',
+                  age: 34,
+                  duration: '3 days',
+                  severity: 'MODERATE',
+                  recommendedSpecialist: 'Neurologist',
+                  urgency: 'MODERATE',
+                  possibleCategories: 'Tension or migraine headache',
+                  guidanceSummary: 'Monitor headache pattern and hydrate.',
+                  createdAt: new Date().toISOString(),
+                },
+              ]),
+          });
+        }
+        return baseFetch(url, init);
+      })
+    );
+
+    window.localStorage.setItem('smartcare_access_token', 'fake-patient-jwt');
+    window.localStorage.setItem(
+      'smartcare_user',
+      JSON.stringify({ id: 1, fullName: 'Arun Patient', email: 'arun@smartcare.health', role: 'PATIENT' })
+    );
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/assessment/42']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    expect(await screen.findByRole('heading', { level: 1, name: /neurologist/i })).toBeInTheDocument();
+    expect(screen.getByText(/migraine headache for 3 days/i)).toBeInTheDocument();
+  });
+
+  it('shows unverified status on AdminProvidersPage when submitting a new provider entry', async () => {
+    const baseFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: RequestInfo | URL, init?: RequestInit) => {
+        const u = String(url);
+        if (u.includes('/api/v1/ai/portal/providers')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify([
+                {
+                  id: 9001,
+                  dbId: 1,
+                  name: 'Submitted Neighborhood Clinic',
+                  facilityType: 'Clinic',
+                  address: '10 Main Road',
+                  city: 'Pune',
+                  latitude: 18.52,
+                  longitude: 73.85,
+                  rating: null,
+                  emergencyAvailable: false,
+                  phone: '+91-2020202020',
+                  specialties: ['General Physician'],
+                  distanceKm: null,
+                  source: 'ADMIN_SUBMITTED',
+                  verified: false,
+                  verificationStatus: 'PENDING_REVIEW',
+                },
+              ]),
+          });
+        }
+        return baseFetch(url, init);
+      })
+    );
+
+    window.localStorage.setItem('smartcare_access_token', 'fake-admin-jwt');
+    window.localStorage.setItem(
+      'smartcare_user',
+      JSON.stringify({ id: 4, fullName: 'Admin User', email: 'admin@smartcare.health', role: 'ADMIN' })
+    );
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/admin/providers']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    expect(await screen.findByText('Submitted Neighborhood Clinic')).toBeInTheDocument();
+    expect(screen.getByText('Pending Verification')).toBeInTheDocument();
   });
 });

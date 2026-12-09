@@ -38,17 +38,23 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final String supabaseJwtSecret;
+    private final String supabaseUrl;
+    private final String supabaseJwtAudience;
 
     public AuthService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
-            @Value("${supabase.jwt-secret:}") String supabaseJwtSecret
+            @Value("${supabase.jwt-secret:}") String supabaseJwtSecret,
+            @Value("${supabase.url:}") String supabaseUrl,
+            @Value("${supabase.jwt-audience:authenticated}") String supabaseJwtAudience
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.supabaseJwtSecret = supabaseJwtSecret != null ? supabaseJwtSecret.trim() : "";
+        this.supabaseUrl = supabaseUrl != null ? supabaseUrl.trim().replaceAll("/+$", "") : "";
+        this.supabaseJwtAudience = supabaseJwtAudience != null ? supabaseJwtAudience.trim() : "";
     }
 
     @Transactional(readOnly = true)
@@ -99,7 +105,9 @@ public class AuthService {
 
     @Transactional
     public LoginResponse exchangeSupabaseToken(SupabaseExchangeRequest request) {
-        if (supabaseJwtSecret.getBytes(StandardCharsets.UTF_8).length < 32) {
+        if (supabaseJwtSecret.getBytes(StandardCharsets.UTF_8).length < 32
+                || supabaseUrl.isBlank()
+                || supabaseJwtAudience.isBlank()) {
             throw new InvalidCredentialsException();
         }
         Claims claims;
@@ -111,6 +119,17 @@ public class AuthService {
                     .parseSignedClaims(request.supabaseAccessToken().trim())
                     .getPayload();
         } catch (JwtException | IllegalArgumentException ex) {
+            throw new InvalidCredentialsException();
+        }
+
+        String expectedIssuer = supabaseUrl + "/auth/v1";
+        if (!expectedIssuer.equals(claims.getIssuer())
+                || claims.getAudience() == null
+                || !claims.getAudience().contains(supabaseJwtAudience)
+                || !"authenticated".equals(claims.get("role", String.class))
+                || !Boolean.FALSE.equals(claims.get("is_anonymous", Boolean.class))
+                || claims.getSubject() == null
+                || claims.getSubject().isBlank()) {
             throw new InvalidCredentialsException();
         }
 

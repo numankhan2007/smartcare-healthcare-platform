@@ -70,7 +70,7 @@ public class PatientController {
     }
 
     @GetMapping("/{userId}/profile")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DOCTOR') or #userId.toString() == authentication.principal.toString()")
+    @PreAuthorize("hasRole('ADMIN') or #userId.toString() == authentication.principal.toString()")
     public ResponseEntity<PatientProfile> getPatientProfileById(@PathVariable Long userId) {
         return profileRepository.findByUserId(userId)
                 .map(ResponseEntity::ok)

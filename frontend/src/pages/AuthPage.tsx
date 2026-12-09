@@ -45,13 +45,6 @@ export function AuthPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
     }
   }
 
-  function fillDemoPatient() {
-    setMode('login');
-    setEmail('arun@smartcare.health');
-    setPassword('SmartCare@123');
-    setError(null);
-  }
-
   return (
     <div className="mx-auto max-w-lg py-4 sm:py-10">
       <div className="sc-card-gradient overflow-hidden">
@@ -207,16 +200,6 @@ export function AuthPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) 
             {loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
           </button>
         </form>
-
-          <div className="border-t border-[var(--color-border)] pt-4 text-center">
-            <button
-              type="button"
-              onClick={fillDemoPatient}
-              className="text-sm font-medium text-[var(--color-primary)] hover:underline"
-            >
-              Fill Demo Patient Credentials (arun@smartcare.health)
-            </button>
-          </div>
         </div>
       </div>
     </div>

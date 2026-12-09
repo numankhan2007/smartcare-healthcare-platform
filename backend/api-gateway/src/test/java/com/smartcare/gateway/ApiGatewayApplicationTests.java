@@ -10,7 +10,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.context.ActiveProfiles;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -31,11 +33,14 @@ class ApiGatewayApplicationTests {
     @Test
     void contextLoadsAndRoutesResolveToExpectedMicroservices() {
         assertEquals(routes.getUserService(), controller.resolveTargetBase("/api/v1/auth/login"));
+        assertEquals(routes.getUserService(), controller.resolveTargetBase("/api/v1/admin/users"));
         assertEquals(routes.getPatientService(), controller.resolveTargetBase("/api/v1/patients/me/profile"));
         assertEquals(routes.getHospitalService(), controller.resolveTargetBase("/api/v1/hospitals"));
         assertEquals(routes.getCaretakerService(), controller.resolveTargetBase("/api/v1/sos/trigger"));
         assertEquals(routes.getHealthService(), controller.resolveTargetBase("/api/v1/diet/summary"));
         assertEquals(routes.getAiService(), controller.resolveTargetBase("/api/v1/ai/symptoms/analyze"));
+        assertNull(controller.resolveTargetBase("/api/v1/users-spoof"));
+        assertNull(controller.resolveTargetBase("/api/v1/users/../admin/users"));
     }
 
     @Test
@@ -45,5 +50,14 @@ class ApiGatewayApplicationTests {
                 .andExpect(jsonPath("$.gateway").value("UP"))
                 .andExpect(jsonPath("$.services.user-service").exists())
                 .andExpect(jsonPath("$.services.ai-service").exists());
+    }
+
+    @Test
+    void proxyRejectsOversizedBodiesBeforeForwarding() throws Exception {
+        byte[] oversizedBody = new byte[10 * 1024 * 1024 + 1];
+        mockMvc.perform(post("/api/v1/ai/reports/analyze")
+                        .contentType("application/octet-stream")
+                        .content(oversizedBody))
+                .andExpect(status().isPayloadTooLarge());
     }
 }

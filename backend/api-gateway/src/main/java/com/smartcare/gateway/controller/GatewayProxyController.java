@@ -7,6 +7,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -25,12 +26,30 @@ import java.util.Map;
 @RestController
 public class GatewayProxyController {
 
+    private static final int MAX_CONFIGURED_BYTES = 64 * 1024 * 1024;
+    private static final String REQUEST_ID_HEADER = "X-Request-ID";
+
     private final RouteProperties routes;
     private final RestClient restClient;
+    private final int maxRequestBytes;
+    private final int maxResponseBytes;
 
-    public GatewayProxyController(RouteProperties routes, RestClient restClient) {
+    public GatewayProxyController(
+            RouteProperties routes,
+            RestClient restClient,
+            @Value("${smartcare.gateway.max-request-bytes:10485760}") int maxRequestBytes,
+            @Value("${smartcare.gateway.max-response-bytes:16777216}") int maxResponseBytes
+    ) {
+        if (maxRequestBytes < 1 || maxRequestBytes > MAX_CONFIGURED_BYTES) {
+            throw new IllegalArgumentException("Gateway request body limit must be between 1 byte and 64 MiB.");
+        }
+        if (maxResponseBytes < 1 || maxResponseBytes > MAX_CONFIGURED_BYTES) {
+            throw new IllegalArgumentException("Gateway response body limit must be between 1 byte and 64 MiB.");
+        }
         this.routes = routes;
         this.restClient = restClient;
+        this.maxRequestBytes = maxRequestBytes;
+        this.maxResponseBytes = maxResponseBytes;
     }
 
     @GetMapping("/api/v1/gateway/status")
@@ -52,6 +71,7 @@ public class GatewayProxyController {
     @RequestMapping({
             "/api/v1/auth/**",
             "/api/v1/users/**",
+            "/api/v1/admin/**",
             "/api/v1/patients/**",
             "/api/v1/hospitals/**",
             "/api/v1/doctors/**",
@@ -62,6 +82,9 @@ public class GatewayProxyController {
     })
     public ResponseEntity<byte[]> proxy(HttpServletRequest request) throws IOException {
         String path = request.getRequestURI();
+        if (hasUnsafePathTraversal(path)) {
+            return ResponseEntity.badRequest().build();
+        }
         String baseTarget = resolveTargetBase(path);
         if (baseTarget == null) {
             return ResponseEntity.notFound().build();
@@ -69,7 +92,13 @@ public class GatewayProxyController {
 
         String query = request.getQueryString();
         String targetUrl = baseTarget + path + (query != null && !query.isBlank() ? "?" + query : "");
-        byte[] body = request.getInputStream().readAllBytes();
+        if (request.getContentLengthLong() > maxRequestBytes) {
+            return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).build();
+        }
+        byte[] body = request.getInputStream().readNBytes(maxRequestBytes + 1);
+        if (body.length > maxRequestBytes) {
+            return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).build();
+        }
 
         HttpMethod method = HttpMethod.valueOf(request.getMethod());
         RestClient.RequestBodySpec spec = restClient.method(method).uri(URI.create(targetUrl));
@@ -77,6 +106,10 @@ public class GatewayProxyController {
         String auth = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (auth != null && !auth.isBlank()) {
             spec.header(HttpHeaders.AUTHORIZATION, auth);
+        }
+        String requestId = request.getHeader(REQUEST_ID_HEADER);
+        if (requestId != null && !requestId.isBlank() && requestId.length() <= 128) {
+            spec.header(REQUEST_ID_HEADER, requestId.trim());
         }
         // This gateway is the trust boundary: do not propagate a client-supplied
         // X-Forwarded-For value as if it had been added by a trusted proxy.
@@ -94,20 +127,32 @@ public class GatewayProxyController {
 
         try {
             return spec.exchange((req, res) -> {
-                byte[] resBytes = res.getBody().readAllBytes();
+                byte[] resBytes = res.getBody().readNBytes(maxResponseBytes + 1);
+                if (resBytes.length > maxResponseBytes) {
+                    return ResponseEntity.status(HttpStatus.BAD_GATEWAY).build();
+                }
                 HttpHeaders responseHeaders = new HttpHeaders();
                 if (res.getHeaders().getContentType() != null) {
                     responseHeaders.setContentType(res.getHeaders().getContentType());
+                }
+                String downstreamReqId = res.getHeaders().getFirst(REQUEST_ID_HEADER);
+                if (downstreamReqId != null && !downstreamReqId.isBlank()) {
+                    responseHeaders.set(REQUEST_ID_HEADER, downstreamReqId);
                 }
                 return ResponseEntity.status(res.getStatusCode()).headers(responseHeaders).body(resBytes);
             });
         } catch (RestClientResponseException ex) {
             HttpHeaders errHeaders = new HttpHeaders();
             errHeaders.setContentType(MediaType.APPLICATION_JSON);
+            String errReqId = ex.getResponseHeaders() != null
+                    ? ex.getResponseHeaders().getFirst(REQUEST_ID_HEADER)
+                    : null;
+            if (errReqId != null && !errReqId.isBlank()) {
+                errHeaders.set(REQUEST_ID_HEADER, errReqId);
+            }
             return ResponseEntity.status(ex.getStatusCode()).headers(errHeaders).body(ex.getResponseBodyAsByteArray());
         } catch (Exception ex) {
-            String json = "{\"status\":502,\"error\":\"Bad Gateway\",\"message\":\"Downstream service unavailable: "
-                    + path + "\"}";
+            String json = "{\"status\":502,\"error\":\"Bad Gateway\",\"message\":\"Downstream service unavailable.\"}";
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(json.getBytes());
@@ -115,25 +160,44 @@ public class GatewayProxyController {
     }
 
     public String resolveTargetBase(String path) {
-        if (path.startsWith("/api/v1/auth") || path.startsWith("/api/v1/users")) {
+        if (hasUnsafePathTraversal(path)) {
+            return null;
+        }
+        if (matchesSegmentPrefix(path, "/api/v1/auth")
+                || matchesSegmentPrefix(path, "/api/v1/users")
+                || matchesSegmentPrefix(path, "/api/v1/admin")) {
             return routes.getUserService();
         }
-        if (path.startsWith("/api/v1/patients")) {
+        if (matchesSegmentPrefix(path, "/api/v1/patients")) {
             return routes.getPatientService();
         }
-        if (path.startsWith("/api/v1/hospitals") || path.startsWith("/api/v1/doctors")) {
+        if (matchesSegmentPrefix(path, "/api/v1/hospitals")
+                || matchesSegmentPrefix(path, "/api/v1/doctors")) {
             return routes.getHospitalService();
         }
-        if (path.startsWith("/api/v1/caretakers") || path.startsWith("/api/v1/sos")) {
+        if (matchesSegmentPrefix(path, "/api/v1/caretakers")
+                || matchesSegmentPrefix(path, "/api/v1/sos")) {
             return routes.getCaretakerService();
         }
-        if (path.startsWith("/api/v1/diet")) {
+        if (matchesSegmentPrefix(path, "/api/v1/diet")) {
             return routes.getHealthService();
         }
-        if (path.startsWith("/api/v1/ai")) {
+        if (matchesSegmentPrefix(path, "/api/v1/ai")) {
             return routes.getAiService();
         }
         return null;
+    }
+
+    private static boolean hasUnsafePathTraversal(String path) {
+        if (path == null || path.isBlank()) {
+            return true;
+        }
+        String lower = path.toLowerCase();
+        return path.contains("..") || path.contains("\\") || lower.contains("%2e%2e") || lower.contains("%5c");
+    }
+
+    private static boolean matchesSegmentPrefix(String path, String prefix) {
+        return path.equals(prefix) || path.startsWith(prefix + "/");
     }
 
     private String probe(String healthUrl) {

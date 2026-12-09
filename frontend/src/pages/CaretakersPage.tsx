@@ -134,7 +134,7 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
               caretakerEmail: email.trim(),
               caretakerName: fullName.trim(),
               relationship,
-              permissions: ['HEALTH_SUMMARY', 'SOS_ALERTS'],
+              permissions: [],
               caretakerPhone: cleanPhone,
               caregiverAge: numAge,
               safeguardingNotes: safeguardingNotes.trim(),
@@ -193,7 +193,7 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
           caretakerEmail: cg.email,
           caretakerName: cg.fullName,
           relationship: cg.relationship,
-          permissions: ['HEALTH_SUMMARY', 'SOS_ALERTS'],
+          permissions: [],
           caretakerPhone: cg.phoneNumber,
           caregiverAge: cg.age,
           safeguardingNotes: cg.safeguardingNotes || '',
@@ -278,8 +278,8 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
         )
         .catch(() => {});
       void refreshNotifications();
-      setSosFeedback(`SOS alert sent (${res.notifiedCount} registered caregiver(s) notified).`);
-      onAnnounce('SOS assistance alert triggered.');
+      setSosFeedback('SOS request recorded in SmartCare. No caregiver or emergency service was contacted. Call emergency responders directly if you need urgent help.');
+      onAnnounce('SOS request recorded. No caregiver was contacted.');
       sosDialogRef.current?.close();
     } catch (err) {
       setSosModalError(err instanceof Error ? err.message : 'Failed to trigger SOS alert. Add at least one registered caregiver first.');
@@ -485,6 +485,9 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
                 <UserCheck className="h-4 w-4 text-[var(--color-primary)]" aria-hidden="true" />
                 <span>Caretaker Portal Access &amp; Consent ({invitations.length})</span>
               </h3>
+              <p className="m-0 text-xs text-[var(--color-ink-muted)]">
+                New invitations start with no patient health or SOS data shared. Choose each permission below.
+              </p>
               <ul className="m-0 list-none space-y-3 p-0">
                 {invitations.map((inv) => {
                   const canManagePerms = inv.status === 'PENDING' || inv.status === 'ACCEPTED';
@@ -784,7 +787,7 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
                 onChange={(e) => setSendPortalInvite(e.target.checked)}
                 className="mt-0.5 accent-[var(--color-primary)]"
               />
-              <span>Also send Caretaker Portal view invitation (emergency summary &amp; SOS alerts)</span>
+              <span>Also invite this person to view the shared caretaker summary. This does not send SOS alerts.</span>
             </label>
           )}
 
@@ -797,7 +800,7 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
               className="mt-0.5 accent-[var(--color-primary)]"
             />
             <span>
-              I confirm this caregiver is aged 15–75 and has consented to receive SmartCare safeguarding &amp; SOS notifications. <span aria-hidden="true">*</span>
+              I confirm this caregiver is aged 15–75 and agrees to be listed in SmartCare. SmartCare currently records SOS requests but does not send caregiver alerts. <span aria-hidden="true">*</span>
             </span>
           </label>
 
@@ -911,7 +914,7 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
         onClose={() => setRemoveTarget(null)}
       />
 
-      <ClinicalDisclaimer text="Caregiver SOS alerts coordinate trusted family check-ins and do not dispatch public ambulance services. Call emergency responders directly in urgent medical crises." />
+      <ClinicalDisclaimer text="SmartCare currently records SOS requests but does not contact caregivers or emergency services. Call emergency responders directly in urgent medical crises." />
     </div>
   );
 }

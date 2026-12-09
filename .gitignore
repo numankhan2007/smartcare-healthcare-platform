@@ -34,6 +34,18 @@ venv/
 # Logs & local DB files & runtime uploads
 *.log
 *.db
+*.sqlite
+*.sqlite3
 *.mv.db
 *.trace.db
 ai-service/data/
+
+# CI / Scan / Build artifacts
+dist-jars/
+artifacts/
+*.sarif
+*.cdx.json
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage

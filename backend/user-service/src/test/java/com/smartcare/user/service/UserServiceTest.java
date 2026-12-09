@@ -13,6 +13,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -124,19 +128,20 @@ class UserServiceTest {
     }
 
     @Test
-    void getAllUsers_returnsMappedList() {
+    void getUsers_returnsMappedPage() {
         User u1 = new User("User One", "one@example.com", null, "$2a$10$hash1");
         u1.setId(1L);
         User u2 = new User("User Two", "two@example.com", "1234567", "$2a$10$hash2");
         u2.setId(2L);
 
-        when(userRepository.findAll()).thenReturn(List.of(u1, u2));
+        Pageable pageable = PageRequest.of(0, 20);
+        when(userRepository.findAll(pageable)).thenReturn(new PageImpl<>(List.of(u1, u2), pageable, 2));
 
-        List<UserResponse> users = userService.getAllUsers();
+        Page<UserResponse> users = userService.getUsers(pageable);
 
-        assertEquals(2, users.size());
-        assertEquals("one@example.com", users.get(0).email());
-        assertEquals("two@example.com", users.get(1).email());
+        assertEquals(2, users.getContent().size());
+        assertEquals("one@example.com", users.getContent().get(0).email());
+        assertEquals("two@example.com", users.getContent().get(1).email());
     }
 
     @Test

@@ -81,10 +81,46 @@ def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     return round(r * 2 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a))), 2)
 
 
+def _record_consent_event(
+    conn: sqlite3.Connection,
+    invitation_id: int,
+    actor_email: str,
+    actor_role: str,
+    action: str,
+    status_before: str | None,
+    status_after: str,
+    permissions: list[str],
+    revision: int,
+    created_at: str,
+) -> None:
+    conn.execute(
+        """INSERT INTO caretaker_consent_events
+        (invitation_id, actor_email, actor_role, action, status_before, status_after,
+         permissions_json, consent_revision, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            invitation_id,
+            actor_email.strip().lower(),
+            actor_role.strip().upper(),
+            action.upper(),
+            status_before,
+            status_after.upper(),
+            json.dumps(permissions),
+            revision,
+            created_at,
+        ),
+    )
+
+
+def _resolve_db_path(db_path: Path | None = None) -> Path:
+    return db_path if db_path is not None else DEFAULT_DB_PATH
+
+
 @contextmanager
-def _connect(db_path: Path = DEFAULT_DB_PATH) -> Iterator[sqlite3.Connection]:
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path), timeout=10.0)
+def _connect(db_path: Path | None = None) -> Iterator[sqlite3.Connection]:
+    target = _resolve_db_path(db_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(target), timeout=10.0)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA busy_timeout = 5000")
@@ -96,11 +132,18 @@ def _connect(db_path: Path = DEFAULT_DB_PATH) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
-def init_portal_db(db_path: Path = DEFAULT_DB_PATH, force: bool = False) -> None:
-    resolved = str(Path(db_path).resolve())
-    if not force and resolved in _initialized_dbs and Path(db_path).exists():
+def init_portal_db(db_path: Path | None = None, force: bool = False, seed_demo: bool = False) -> None:
+    target = _resolve_db_path(db_path)
+    if seed_demo and os.getenv("SMARTCARE_ENVIRONMENT", "production").strip().lower() not in {
+        "dev",
+        "development",
+        "test",
+    }:
+        raise RuntimeError("Demo data seeding is disabled outside development and test environments")
+    resolved = str(Path(target).resolve())
+    if not force and resolved in _initialized_dbs and Path(target).exists():
         return
-    with _connect(db_path) as conn:
+    with _connect(target) as conn:
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS caretaker_invitations (
@@ -112,9 +155,33 @@ def init_portal_db(db_path: Path = DEFAULT_DB_PATH, force: bool = False) -> None
                 relationship TEXT NOT NULL,
                 permissions_json TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'PENDING',
+                consent_revision INTEGER NOT NULL DEFAULT 1,
+                responded_at TEXT,
+                revoked_at TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS caretaker_consent_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                invitation_id INTEGER NOT NULL,
+                actor_email TEXT NOT NULL,
+                actor_role TEXT NOT NULL,
+                action TEXT NOT NULL,
+                status_before TEXT,
+                status_after TEXT NOT NULL,
+                permissions_json TEXT NOT NULL,
+                consent_revision INTEGER NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TRIGGER IF NOT EXISTS caretaker_consent_events_no_update
+            BEFORE UPDATE ON caretaker_consent_events
+            BEGIN SELECT RAISE(ABORT, 'Consent events are append-only'); END;
+
+            CREATE TRIGGER IF NOT EXISTS caretaker_consent_events_no_delete
+            BEFORE DELETE ON caretaker_consent_events
+            BEGIN SELECT RAISE(ABORT, 'Consent events are append-only'); END;
 
             CREATE TABLE IF NOT EXISTS patient_snapshots (
                 patient_email TEXT PRIMARY KEY,
@@ -151,6 +218,7 @@ def init_portal_db(db_path: Path = DEFAULT_DB_PATH, force: bool = False) -> None
                 emergency_available INTEGER NOT NULL DEFAULT 0,
                 rating REAL NOT NULL DEFAULT 4.5,
                 verified INTEGER NOT NULL DEFAULT 1,
+                verification_status TEXT NOT NULL DEFAULT 'PENDING_REVIEW',
                 created_at TEXT NOT NULL
             );
 
@@ -206,6 +274,7 @@ def init_portal_db(db_path: Path = DEFAULT_DB_PATH, force: bool = False) -> None
                 fee_inr INTEGER NOT NULL DEFAULT 600,
                 teleconsult_available INTEGER NOT NULL DEFAULT 1,
                 bio TEXT DEFAULT '',
+                verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED',
                 updated_at TEXT NOT NULL
             );
 
@@ -263,12 +332,24 @@ def init_portal_db(db_path: Path = DEFAULT_DB_PATH, force: bool = False) -> None
             if col not in existing:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
 
+        provider_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(custom_providers)").fetchall()
+        }
+        legacy_provider_verification = "verification_status" not in provider_columns
+        _ensure_column("custom_providers", "verification_status", "TEXT NOT NULL DEFAULT 'PENDING_REVIEW'")
+        if legacy_provider_verification:
+            # The old boolean was set true by the admin entry route without verification evidence.
+            # Preserve provider records while removing that unsupported public trust claim.
+            conn.execute(
+                "UPDATE custom_providers SET verified = 0, verification_status = 'PENDING_REVIEW'"
+            )
         _ensure_column("custom_providers", "image_url", "TEXT DEFAULT ''")
         _ensure_column("custom_providers", "website", "TEXT DEFAULT ''")
         _ensure_column("custom_providers", "opening_hours", "TEXT DEFAULT ''")
         _ensure_column("doctor_profiles", "image_url", "TEXT DEFAULT ''")
         _ensure_column("doctor_profiles", "latitude", "REAL")
         _ensure_column("doctor_profiles", "longitude", "REAL")
+        _ensure_column("doctor_profiles", "verification_status", "TEXT NOT NULL DEFAULT 'UNVERIFIED'")
         _ensure_column("doctor_consultations", "target_specialty", "TEXT DEFAULT ''")
         _ensure_column("doctor_consultations", "target_hospital", "TEXT DEFAULT ''")
         _ensure_column("doctor_consultations", "patient_city", "TEXT DEFAULT ''")
@@ -277,6 +358,9 @@ def init_portal_db(db_path: Path = DEFAULT_DB_PATH, force: bool = False) -> None
         _ensure_column("caretaker_invitations", "caregiver_age", "INTEGER")
         _ensure_column("caretaker_invitations", "safeguarding_notes", "TEXT DEFAULT ''")
         _ensure_column("caretaker_invitations", "primary_contact", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column("caretaker_invitations", "consent_revision", "INTEGER NOT NULL DEFAULT 1")
+        _ensure_column("caretaker_invitations", "responded_at", "TEXT")
+        _ensure_column("caretaker_invitations", "revoked_at", "TEXT")
         _ensure_column("patient_snapshots", "patient_phone", "TEXT DEFAULT ''")
         _ensure_column("patient_snapshots", "age", "INTEGER")
         _ensure_column("patient_snapshots", "gender", "TEXT DEFAULT ''")
@@ -290,66 +374,6 @@ def init_portal_db(db_path: Path = DEFAULT_DB_PATH, force: bool = False) -> None
                     "INSERT INTO health_articles (title, category, summary, body, reviewer, status, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (item["title"], item["category"], item["summary"], item["body"], item["reviewer"], item["status"], now),
                 )
-
-        # Ensure initial caregiver connection example exists for Meera -> Arun if empty so caretaker experience works cleanly out of the box
-        conn.execute(
-            "UPDATE caretaker_invitations SET caretaker_email = 'meera.caregiver@smartcare.health', caretaker_name = 'Meera Sundaram', caretaker_phone = CASE WHEN COALESCE(caretaker_phone, '') = '' THEN '+91-9876502233' ELSE caretaker_phone END, safeguarding_notes = CASE WHEN COALESCE(safeguarding_notes, '') = '' THEN 'Primary family emergency contact approved.' ELSE safeguarding_notes END, primary_contact = 1 WHERE caretaker_email IN ('meera@smartcare.health', 'meera.caregiver@smartcare.health')"
-        )
-        inv_count = conn.execute("SELECT COUNT(*) FROM caretaker_invitations").fetchone()[0]
-        if inv_count == 0:
-            now = _now_iso()
-            conn.execute(
-                """INSERT INTO caretaker_invitations
-                (patient_email, patient_name, caretaker_email, caretaker_name, relationship, permissions_json, status, caretaker_phone, caregiver_age, safeguarding_notes, primary_contact, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    "arun@smartcare.health",
-                    "Arun Kumar",
-                    "meera.caregiver@smartcare.health",
-                    "Meera Sundaram",
-                    "Family Member",
-                    json.dumps(["HEALTH_SUMMARY", "SOS_ALERTS"]),
-                    "ACCEPTED",
-                    "+91-9876502233",
-                    42,
-                    "Primary family emergency contact approved.",
-                    1,
-                    now,
-                    now,
-                ),
-            )
-            conn.execute(
-                """INSERT OR IGNORE INTO patient_snapshots
-                (patient_email, patient_name, blood_group, allergies, emergency_notes, latest_specialist, active_sos_json, patient_phone, age, gender, chronic_conditions, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    "arun@smartcare.health",
-                    "Arun Kumar",
-                    "O+",
-                    "Dust allergy",
-                    "Primary caregiver emergency contact approved.",
-                    "General Physician",
-                    "[]",
-                    "+91-9876543210",
-                    34,
-                    "Male",
-                    "Migraine triggers (monitored)",
-                    now,
-                ),
-            )
-        else:
-            # Repair seeded patient snapshot only when missing core emergency values (e.g., cleared by earlier partial sync)
-            conn.execute(
-                """UPDATE patient_snapshots
-                SET blood_group = CASE WHEN COALESCE(blood_group, '') = '' THEN 'O+' ELSE blood_group END,
-                    allergies = CASE WHEN COALESCE(allergies, '') = '' THEN 'Dust allergy' ELSE allergies END,
-                    emergency_notes = CASE WHEN COALESCE(emergency_notes, '') = '' THEN 'Primary caregiver emergency contact approved.' ELSE emergency_notes END,
-                    patient_phone = CASE WHEN COALESCE(patient_phone, '') = '' THEN '+91-9876543210' ELSE patient_phone END,
-                    age = COALESCE(age, 34),
-                    gender = CASE WHEN COALESCE(gender, '') = '' THEN 'Male' ELSE gender END,
-                    chronic_conditions = CASE WHEN COALESCE(chronic_conditions, '') = '' THEN 'Migraine triggers (monitored)' ELSE chronic_conditions END
-                WHERE patient_email = 'arun@smartcare.health'"""
-            )
 
         audit_count = conn.execute("SELECT COUNT(*) FROM audit_logs").fetchone()[0]
         if audit_count == 0:
@@ -366,7 +390,7 @@ def init_portal_db(db_path: Path = DEFAULT_DB_PATH, force: bool = False) -> None
             )
 
         doc_count = conn.execute("SELECT COUNT(*) FROM doctor_profiles").fetchone()[0]
-        if doc_count == 0:
+        if seed_demo and doc_count == 0:
             now = _now_iso()
             conn.execute(
                 """INSERT INTO doctor_profiles
@@ -449,20 +473,21 @@ def init_portal_db(db_path: Path = DEFAULT_DB_PATH, force: bool = False) -> None
                 sample_consults,
             )
 
-        tele_count = conn.execute("SELECT COUNT(*) FROM ai_telemetry_events").fetchone()[0]
-        if tele_count == 0:
-            now = _now_iso()
-            seed_events = [
-                ("SYMPTOM_TRIAGE", "Neurologist", "MODERATE", now),
-                ("SYMPTOM_TRIAGE", "General Physician", "LOW", now),
-                ("SYMPTOM_TRIAGE", "Cardiologist", "URGENT", now),
-                ("LAB_REPORT", "CBC & Metabolic", "MODERATE", now),
-                ("DOCTOR_BRIEF", "Neurologist", "MODERATE", now),
-            ]
-            conn.executemany(
-                "INSERT INTO ai_telemetry_events (module, category, urgency, created_at) VALUES (?, ?, ?, ?)",
-                seed_events,
-            )
+        if seed_demo:
+            tele_count = conn.execute("SELECT COUNT(*) FROM ai_telemetry_events").fetchone()[0]
+            if tele_count == 0:
+                now = _now_iso()
+                seed_events = [
+                    ("SYMPTOM_TRIAGE", "Neurologist", "MODERATE", now),
+                    ("SYMPTOM_TRIAGE", "General Physician", "LOW", now),
+                    ("SYMPTOM_TRIAGE", "Cardiologist", "URGENT", now),
+                    ("LAB_REPORT", "CBC & Metabolic", "MODERATE", now),
+                    ("DOCTOR_BRIEF", "Neurologist", "MODERATE", now),
+                ]
+                conn.executemany(
+                    "INSERT INTO ai_telemetry_events (module, category, urgency, created_at) VALUES (?, ?, ?, ?)",
+                    seed_events,
+                )
     _initialized_dbs.add(resolved)
 
 
@@ -472,7 +497,7 @@ def log_audit(
     action: str,
     target: str,
     details: str,
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> dict[str, Any]:
     init_portal_db(db_path)
     now = _now_iso()
@@ -492,7 +517,7 @@ def log_audit(
         }
 
 
-def list_audit_logs(limit: int = 100, db_path: Path = DEFAULT_DB_PATH) -> list[dict[str, Any]]:
+def list_audit_logs(limit: int = 100, db_path: Path | None = None) -> list[dict[str, Any]]:
     init_portal_db(db_path)
     with _connect(db_path) as conn:
         rows = conn.execute(
@@ -525,7 +550,7 @@ def upsert_patient_snapshot(
     age: int | None = None,
     gender: str | None = None,
     chronic_conditions: str | None = None,
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> dict[str, Any]:
     init_portal_db(db_path)
     now = _now_iso()
@@ -588,6 +613,7 @@ def upsert_patient_snapshot(
             and str(item.get("status", "")).upper() == "ACTIVE"
             and item.get("id") not in prev_active_ids
         ]
+        sos_notifications: list[tuple[str, str, str, str, str]] = []
         if new_actives:
             links = conn.execute(
                 "SELECT caretaker_email, permissions_json FROM caretaker_invitations WHERE patient_email = ? AND status = 'ACCEPTED'",
@@ -597,21 +623,24 @@ def upsert_patient_snapshot(
             for link in links:
                 perms = [str(p) for p in _safe_json_list(link["permissions_json"])]
                 if "SOS_ALERTS" in perms:
-                    create_notification(
-                        link["caretaker_email"],
-                        "SOS_ALERT",
-                        f"Emergency SOS from {patient_name}",
-                        latest_msg[:180],
-                        "/caretaker/dashboard",
-                        db_path,
+                    sos_notifications.append(
+                        (
+                            link["caretaker_email"],
+                            "SOS_ALERT",
+                            f"Emergency SOS from {patient_name}",
+                            latest_msg[:180],
+                            "/caretaker/dashboard",
+                        )
                     )
+    for recipient, category, title, message, link_to in sos_notifications:
+        create_notification(recipient, category, title, message, link_to, db_path)
     return get_patient_snapshot(norm, patient_name, db_path)
 
 
 def get_patient_snapshot(
     patient_email: str,
     patient_name: str = "",
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> dict[str, Any]:
     init_portal_db(db_path)
     norm = patient_email.strip().lower()
@@ -660,7 +689,7 @@ def create_caretaker_invitation(
     caregiver_age: int | None = None,
     safeguarding_notes: str = "",
     primary_contact: bool = False,
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> dict[str, Any]:
     init_portal_db(db_path)
     p_email = patient_email.strip().lower()
@@ -668,7 +697,12 @@ def create_caretaker_invitation(
     if p_email == c_email:
         raise ValueError("You cannot invite your own account email as a caretaker.")
     now = _now_iso()
-    clean_perms = permissions or ["HEALTH_SUMMARY", "SOS_ALERTS"]
+    allowed_permissions = {"HEALTH_SUMMARY", "SOS_ALERTS"}
+    clean_perms = [
+        permission
+        for permission in dict.fromkeys(str(p).strip().upper() for p in permissions)
+        if permission in allowed_permissions
+    ]
     with _connect(db_path) as conn:
         dup = conn.execute(
             "SELECT id FROM caretaker_invitations WHERE patient_email = ? AND caretaker_email = ? AND status IN ('PENDING', 'ACCEPTED')",
@@ -698,6 +732,9 @@ def create_caretaker_invitation(
             ),
         )
         inv_id = cur.lastrowid
+        _record_consent_event(
+            conn, inv_id, p_email, "PATIENT", "INVITED", None, "PENDING", clean_perms, 1, now
+        )
     log_audit(p_email, "PATIENT", "CARETAKER_INVITED", c_email, f"Permissions: {', '.join(clean_perms)}", db_path)
     create_notification(
         c_email,
@@ -716,6 +753,9 @@ def create_caretaker_invitation(
         "relationship": relationship.strip(),
         "permissions": clean_perms,
         "status": "PENDING",
+        "consentRevision": 1,
+        "respondedAt": None,
+        "revokedAt": None,
         "caretakerPhone": caretaker_phone.strip(),
         "caregiverAge": caregiver_age,
         "safeguardingNotes": safeguarding_notes.strip(),
@@ -724,17 +764,21 @@ def create_caretaker_invitation(
     }
 
 
-def _serialize_invitation(r: sqlite3.Row) -> dict[str, Any]:
+def _serialize_invitation(r: sqlite3.Row, viewer_role: str | None = None) -> dict[str, Any]:
     keys = set(r.keys())
+    hide_patient_email = (viewer_role or "").strip().upper() == "CAREGIVER"
     return {
         "id": r["id"],
-        "patientEmail": r["patient_email"],
+        "patientEmail": "Restricted by consent" if hide_patient_email else r["patient_email"],
         "patientName": r["patient_name"],
         "caretakerEmail": r["caretaker_email"],
         "caretakerName": r["caretaker_name"],
         "relationship": r["relationship"],
         "permissions": json.loads(r["permissions_json"]),
         "status": r["status"],
+        "consentRevision": r["consent_revision"] if "consent_revision" in keys else 1,
+        "respondedAt": r["responded_at"] if "responded_at" in keys else None,
+        "revokedAt": r["revoked_at"] if "revoked_at" in keys else None,
         "caretakerPhone": r["caretaker_phone"] if "caretaker_phone" in keys else "",
         "caregiverAge": r["caregiver_age"] if "caregiver_age" in keys else None,
         "safeguardingNotes": r["safeguarding_notes"] if "safeguarding_notes" in keys else "",
@@ -744,7 +788,7 @@ def _serialize_invitation(r: sqlite3.Row) -> dict[str, Any]:
     }
 
 
-def list_invitations_for_user(email: str, role: str, db_path: Path = DEFAULT_DB_PATH) -> list[dict[str, Any]]:
+def list_invitations_for_user(email: str, role: str, db_path: Path | None = None) -> list[dict[str, Any]]:
     init_portal_db(db_path)
     norm = email.lower()
     with _connect(db_path) as conn:
@@ -760,7 +804,7 @@ def list_invitations_for_user(email: str, role: str, db_path: Path = DEFAULT_DB_
                 "SELECT * FROM caretaker_invitations WHERE patient_email = ? ORDER BY id DESC",
                 (norm,),
             ).fetchall()
-    return [_serialize_invitation(r) for r in rows]
+    return [_serialize_invitation(r, role) for r in rows]
 
 
 def update_invitation_permissions(
@@ -768,9 +812,9 @@ def update_invitation_permissions(
     actor_email: str,
     actor_role: str,
     permissions: list[str],
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> dict[str, Any] | None:
-    """Allow a patient (or admin) to update shared consent permissions for a caretaker."""
+    """Allow only the patient who granted access to change its consent scopes."""
     init_portal_db(db_path)
     allowed = {"HEALTH_SUMMARY", "SOS_ALERTS"}
     clean_perms = [p for p in dict.fromkeys(str(p).upper() for p in permissions) if p in allowed]
@@ -779,11 +823,22 @@ def update_invitation_permissions(
         row = conn.execute("SELECT * FROM caretaker_invitations WHERE id = ?", (invitation_id,)).fetchone()
         if not row:
             return None
-        if actor_role != "ADMIN" and row["patient_email"] != actor_email.lower():
+        if actor_role.strip().upper() != "PATIENT" or row["patient_email"] != actor_email.strip().lower():
             raise PermissionError("Only the patient can update caretaker access permissions.")
-        conn.execute(
-            "UPDATE caretaker_invitations SET permissions_json = ?, updated_at = ? WHERE id = ?",
-            (json.dumps(clean_perms), now, invitation_id),
+        if str(row["status"]).upper() in {"DECLINED", "REVOKED", "EXPIRED"}:
+            raise PermissionError("Consent scopes cannot be changed on an inactive invitation.")
+        current_status = str(row["status"]).upper()
+        revision = int(row["consent_revision"]) + 1
+        cursor = conn.execute(
+            """UPDATE caretaker_invitations SET permissions_json = ?, updated_at = ?, consent_revision = ?
+            WHERE id = ? AND status = ? AND consent_revision = ?""",
+            (json.dumps(clean_perms), now, revision, invitation_id, current_status, int(row["consent_revision"])),
+        )
+        if cursor.rowcount != 1:
+            raise PermissionError("Invitation consent changed; reload and try again.")
+        _record_consent_event(
+            conn, invitation_id, actor_email, actor_role, "SCOPES_CHANGED", current_status,
+            current_status, clean_perms, revision, now,
         )
         updated = conn.execute("SELECT * FROM caretaker_invitations WHERE id = ?", (invitation_id,)).fetchone()
     log_audit(actor_email, actor_role, "CARETAKER_PERMISSIONS_UPDATED", row["caretaker_email"], f"Permissions: {', '.join(clean_perms) or 'NONE'}", db_path)
@@ -795,7 +850,7 @@ def update_invitation_permissions(
         "/caretaker/dashboard",
         db_path,
     )
-    return _serialize_invitation(updated)
+    return _serialize_invitation(updated, actor_role)
 
 
 def respond_to_invitation(
@@ -803,7 +858,7 @@ def respond_to_invitation(
     actor_email: str,
     actor_role: str,
     status: str,
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> dict[str, Any] | None:
     init_portal_db(db_path)
     norm_status = status.upper()
@@ -814,14 +869,38 @@ def respond_to_invitation(
         row = conn.execute("SELECT * FROM caretaker_invitations WHERE id = ?", (invitation_id,)).fetchone()
         if not row:
             return None
-        if actor_role != "ADMIN":
-            if norm_status in {"ACCEPTED", "DECLINED"} and row["caretaker_email"] != actor_email.lower():
-                raise PermissionError("Only the invited caretaker can accept or decline this invitation.")
-            if norm_status == "REVOKED" and row["patient_email"] != actor_email.lower():
-                raise PermissionError("Only the patient can revoke this invitation.")
-        conn.execute(
-            "UPDATE caretaker_invitations SET status = ?, updated_at = ? WHERE id = ?",
-            (norm_status, now, invitation_id),
+        current_status = str(row["status"]).upper()
+        role = actor_role.strip().upper()
+        email = actor_email.strip().lower()
+        if norm_status in {"ACCEPTED", "DECLINED"} and (role != "CAREGIVER" or row["caretaker_email"] != email):
+            raise PermissionError("Only the invited caretaker can accept or decline this invitation.")
+        if norm_status == "REVOKED" and (role != "PATIENT" or row["patient_email"] != email):
+            raise PermissionError("Only the patient can revoke this invitation.")
+        allowed = {
+            "PENDING": {"ACCEPTED", "DECLINED", "REVOKED"},
+            "ACCEPTED": {"REVOKED"},
+            "DECLINED": set(),
+            "REVOKED": set(),
+            "EXPIRED": set(),
+        }
+        if norm_status not in allowed.get(current_status, set()):
+            raise PermissionError(f"Invitation cannot transition from {current_status} to {norm_status}.")
+        revision = int(row["consent_revision"]) + 1
+        responded_at = now if norm_status in {"ACCEPTED", "DECLINED"} else row["responded_at"]
+        revoked_at = now if norm_status == "REVOKED" else row["revoked_at"]
+        cursor = conn.execute(
+            """UPDATE caretaker_invitations SET status = ?, updated_at = ?, responded_at = ?,
+            revoked_at = ?, consent_revision = ? WHERE id = ? AND status = ? AND consent_revision = ?""",
+            (
+                norm_status, now, responded_at, revoked_at, revision, invitation_id,
+                current_status, int(row["consent_revision"]),
+            ),
+        )
+        if cursor.rowcount != 1:
+            raise PermissionError("Invitation status changed; reload and try again.")
+        _record_consent_event(
+            conn, invitation_id, email, role, norm_status, current_status, norm_status,
+            _safe_json_list(row["permissions_json"]), revision, now,
         )
         updated = conn.execute("SELECT * FROM caretaker_invitations WHERE id = ?", (invitation_id,)).fetchone()
     log_audit(actor_email, actor_role, f"INVITATION_{norm_status}", row["patient_email"], f"Invitation #{invitation_id} -> {norm_status}", db_path)
@@ -843,13 +922,13 @@ def respond_to_invitation(
             "/caretaker/dashboard",
             db_path,
         )
-    return _serialize_invitation(updated)
+    return _serialize_invitation(updated, actor_role)
 
 
 def list_connected_patients_for_caretaker(
     caretaker_email: str,
     is_admin: bool = False,
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> list[dict[str, Any]]:
     init_portal_db(db_path)
     with _connect(db_path) as conn:
@@ -883,9 +962,9 @@ def list_connected_patients_for_caretaker(
             results.append(
                 {
                     "connectionId": link["id"],
-                    "patientEmail": link["patient_email"],
+                    "patientEmail": link["patient_email"] if is_admin else "Restricted by consent",
                     "patientName": snap["patient_name"] if snap else link["patient_name"],
-                    "patientPhone": (snap["patient_phone"] if ("patient_phone" in skeys) else "") or "Not shared",
+                    "patientPhone": ((snap["patient_phone"] if "patient_phone" in skeys else "") or "Not shared") if allow_health else "Restricted by consent",
                     "age": snap["age"] if ("age" in skeys and allow_health) else None,
                     "gender": ((snap["gender"] if "gender" in skeys else "") or "Not specified") if allow_health else "Restricted by consent",
                     "chronicConditions": ((snap["chronic_conditions"] if "chronic_conditions" in skeys else "") or "None recorded") if allow_health else "Restricted by consent",
@@ -907,7 +986,7 @@ def list_connected_patients_for_caretaker(
     return results
 
 
-def list_health_articles(only_published: bool = True, db_path: Path = DEFAULT_DB_PATH) -> list[dict[str, Any]]:
+def list_health_articles(only_published: bool = True, db_path: Path | None = None) -> list[dict[str, Any]]:
     init_portal_db(db_path)
     with _connect(db_path) as conn:
         if only_published:
@@ -926,7 +1005,7 @@ def save_health_article(
     status: str,
     actor_email: str,
     article_id: int | None = None,
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> dict[str, Any] | None:
     init_portal_db(db_path)
     now = _now_iso()
@@ -953,7 +1032,7 @@ def save_health_article(
     return dict(row)
 
 
-def delete_health_article(article_id: int, actor_email: str, db_path: Path = DEFAULT_DB_PATH) -> bool:
+def delete_health_article(article_id: int, actor_email: str, db_path: Path | None = None) -> bool:
     init_portal_db(db_path)
     with _connect(db_path) as conn:
         cur = conn.execute("DELETE FROM health_articles WHERE id = ?", (article_id,))
@@ -966,11 +1045,15 @@ def delete_health_article(article_id: int, actor_email: str, db_path: Path = DEF
 def list_custom_providers(
     lat: float | None = None,
     lng: float | None = None,
-    db_path: Path = DEFAULT_DB_PATH,
+    include_unverified: bool = False,
+    db_path: Path | None = None,
 ) -> list[dict[str, Any]]:
     init_portal_db(db_path)
     with _connect(db_path) as conn:
-        rows = conn.execute("SELECT * FROM custom_providers ORDER BY id DESC").fetchall()
+        query = "SELECT * FROM custom_providers"
+        if not include_unverified:
+            query += " WHERE verified = 1 AND verification_status = 'VERIFIED'"
+        rows = conn.execute(query + " ORDER BY id DESC").fetchall()
     return [
         {
             "id": 9000 + int(r["id"]),
@@ -987,10 +1070,15 @@ def list_custom_providers(
             "imageUrl": r["image_url"] if "image_url" in r.keys() else "",
             "specialties": _safe_json_list(r["specialties_json"]),
             "emergencyAvailable": bool(r["emergency_available"]),
-            "rating": float(r["rating"]),
+            "rating": float(r["rating"])
+            if bool(r["verified"]) and r["verification_status"] == "VERIFIED"
+            else None,
             "distanceKm": _haversine_km(lat, lng, float(r["latitude"]), float(r["longitude"])) if (lat is not None and lng is not None) else None,
-            "verified": bool(r["verified"]),
-            "source": "VERIFIED",
+            "verified": bool(r["verified"]) and r["verification_status"] == "VERIFIED",
+            "verificationStatus": r["verification_status"],
+            "source": "VERIFIED"
+            if bool(r["verified"]) and r["verification_status"] == "VERIFIED"
+            else "ADMIN_SUBMITTED",
         }
         for r in rows
     ]
@@ -999,7 +1087,7 @@ def list_custom_providers(
 def create_custom_provider(
     payload: dict[str, Any],
     actor_email: str,
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> dict[str, Any]:
     init_portal_db(db_path)
     now = _now_iso()
@@ -1022,8 +1110,8 @@ def create_custom_provider(
                 payload["phone"],
                 json.dumps(specs),
                 1 if payload.get("emergencyAvailable") else 0,
-                float(payload.get("rating", 4.6)),
-                1,
+                float(payload["rating"]) if payload.get("rating") is not None else 0.0,
+                0,
                 image_url,
                 website,
                 opening_hours,
@@ -1047,13 +1135,14 @@ def create_custom_provider(
         "imageUrl": image_url,
         "specialties": specs,
         "emergencyAvailable": bool(payload.get("emergencyAvailable")),
-        "rating": float(payload.get("rating", 4.6)),
-        "verified": True,
-        "source": "VERIFIED",
+        "rating": float(payload["rating"]) if payload.get("rating") is not None else None,
+        "verified": False,
+        "verificationStatus": "PENDING_REVIEW",
+        "source": "ADMIN_SUBMITTED",
     }
 
 
-def delete_custom_provider(db_id: int, actor_email: str, db_path: Path = DEFAULT_DB_PATH) -> bool:
+def delete_custom_provider(db_id: int, actor_email: str, db_path: Path | None = None) -> bool:
     init_portal_db(db_path)
     with _connect(db_path) as conn:
         cur = conn.execute("DELETE FROM custom_providers WHERE id = ?", (db_id,))
@@ -1063,7 +1152,7 @@ def delete_custom_provider(db_id: int, actor_email: str, db_path: Path = DEFAULT
     return ok
 
 
-def get_preferences(email: str, db_path: Path = DEFAULT_DB_PATH) -> dict[str, Any]:
+def get_preferences(email: str, db_path: Path | None = None) -> dict[str, Any]:
     init_portal_db(db_path)
     norm = email.lower()
     with _connect(db_path) as conn:
@@ -1083,7 +1172,7 @@ def get_preferences(email: str, db_path: Path = DEFAULT_DB_PATH) -> dict[str, An
     }
 
 
-def save_preferences(email: str, prefs: dict[str, Any], db_path: Path = DEFAULT_DB_PATH) -> dict[str, Any]:
+def save_preferences(email: str, prefs: dict[str, Any], db_path: Path | None = None) -> dict[str, Any]:
     init_portal_db(db_path)
     norm = email.lower()
     now = _now_iso()
@@ -1116,7 +1205,7 @@ def create_support_request(
     email: str,
     full_name: str = "",
     notes: str = "",
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> dict[str, Any]:
     init_portal_db(db_path)
     now = _now_iso()
@@ -1137,7 +1226,7 @@ def create_support_request(
     }
 
 
-def list_support_requests(db_path: Path = DEFAULT_DB_PATH) -> list[dict[str, Any]]:
+def list_support_requests(db_path: Path | None = None) -> list[dict[str, Any]]:
     init_portal_db(db_path)
     with _connect(db_path) as conn:
         rows = conn.execute("SELECT * FROM support_requests ORDER BY id DESC LIMIT 100").fetchall()
@@ -1160,7 +1249,7 @@ def resolve_support_request(
     reference_code: str,
     actor_email: str,
     status: str = "RESOLVED",
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> dict[str, Any] | None:
     """Update status on an OPEN support or onboarding ticket (e.g. RESOLVED)."""
     init_portal_db(db_path)
@@ -1200,7 +1289,7 @@ def save_role_onboarding(
     full_name: str,
     requested_role: str,
     details: dict[str, Any],
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> dict[str, Any]:
     init_portal_db(db_path)
     now = _now_iso()
@@ -1228,7 +1317,7 @@ def save_role_onboarding(
     }
 
 
-def list_role_onboarding(limit: int = 100, db_path: Path = DEFAULT_DB_PATH) -> list[dict[str, Any]]:
+def list_role_onboarding(limit: int = 100, db_path: Path | None = None) -> list[dict[str, Any]]:
     """Return submitted registration onboarding applications for administrator review."""
     init_portal_db(db_path)
     with _connect(db_path) as conn:
@@ -1248,7 +1337,7 @@ def list_role_onboarding(limit: int = 100, db_path: Path = DEFAULT_DB_PATH) -> l
     ]
 
 
-def get_doctor_profile(doctor_email: str, full_name: str = "", db_path: Path = DEFAULT_DB_PATH) -> dict[str, Any]:
+def get_doctor_profile(doctor_email: str, full_name: str = "", db_path: Path | None = None) -> dict[str, Any]:
     """Fetch or initialize a doctor's clinical practice profile."""
     init_portal_db(db_path)
     norm = doctor_email.strip().lower()
@@ -1270,6 +1359,7 @@ def get_doctor_profile(doctor_email: str, full_name: str = "", db_path: Path = D
             "imageUrl": row["image_url"] if "image_url" in keys else "",
             "latitude": float(row["latitude"]) if ("latitude" in keys and row["latitude"] is not None) else None,
             "longitude": float(row["longitude"]) if ("longitude" in keys and row["longitude"] is not None) else None,
+            "verificationStatus": row["verification_status"] if "verification_status" in keys else "UNVERIFIED",
             "updatedAt": row["updated_at"],
         }
     return {
@@ -1286,6 +1376,7 @@ def get_doctor_profile(doctor_email: str, full_name: str = "", db_path: Path = D
         "imageUrl": "",
         "latitude": None,
         "longitude": None,
+        "verificationStatus": "UNVERIFIED",
         "updatedAt": _now_iso(),
     }
 
@@ -1293,9 +1384,9 @@ def get_doctor_profile(doctor_email: str, full_name: str = "", db_path: Path = D
 def upsert_doctor_profile(
     doctor_email: str,
     payload: dict[str, Any],
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Create or update a doctor's verified practice details."""
+    """Create or update a doctor's self-submitted practice details for review."""
     init_portal_db(db_path)
     norm = doctor_email.strip().lower()
     now = _now_iso()
@@ -1322,6 +1413,7 @@ def upsert_doctor_profile(
               image_url = excluded.image_url,
               latitude = excluded.latitude,
               longitude = excluded.longitude,
+              verification_status = 'UNVERIFIED',
               updated_at = excluded.updated_at""",
             (
                 norm,
@@ -1348,13 +1440,15 @@ def list_doctor_directory(
     lat: float | None = None,
     lng: float | None = None,
     specialty: str = "",
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> list[dict[str, Any]]:
-    """List verified portal physicians ordered by proximity and specialty relevance."""
+    """List only reviewed portal physicians ordered by proximity and specialty relevance."""
     init_portal_db(db_path)
     spec_q = specialty.strip().lower()
     with _connect(db_path) as conn:
-        rows = conn.execute("SELECT * FROM doctor_profiles ORDER BY updated_at DESC").fetchall()
+        rows = conn.execute(
+            "SELECT * FROM doctor_profiles WHERE verification_status = 'VERIFIED' ORDER BY updated_at DESC"
+        ).fetchall()
     items: list[dict[str, Any]] = []
     for row in rows:
         keys = set(row.keys())
@@ -1385,7 +1479,7 @@ def list_doctor_directory(
     return items
 
 
-def list_doctor_slots(doctor_email: str, is_admin: bool = False, db_path: Path = DEFAULT_DB_PATH) -> list[dict[str, Any]]:
+def list_doctor_slots(doctor_email: str, is_admin: bool = False, db_path: Path | None = None) -> list[dict[str, Any]]:
     """List scheduled clinic and teleconsult availability slots."""
     init_portal_db(db_path)
     with _connect(db_path) as conn:
@@ -1411,7 +1505,7 @@ def list_doctor_slots(doctor_email: str, is_admin: bool = False, db_path: Path =
     ]
 
 
-def create_doctor_slot(doctor_email: str, payload: dict[str, Any], db_path: Path = DEFAULT_DB_PATH) -> dict[str, Any]:
+def create_doctor_slot(doctor_email: str, payload: dict[str, Any], db_path: Path | None = None) -> dict[str, Any]:
     """Create a new clinic or teleconsult schedule slot."""
     init_portal_db(db_path)
     now = _now_iso()
@@ -1442,7 +1536,7 @@ def create_doctor_slot(doctor_email: str, payload: dict[str, Any], db_path: Path
     }
 
 
-def update_doctor_slot_status(slot_id: int, doctor_email: str, is_admin: bool, status: str, db_path: Path = DEFAULT_DB_PATH) -> dict[str, Any] | None:
+def update_doctor_slot_status(slot_id: int, doctor_email: str, is_admin: bool, status: str, db_path: Path | None = None) -> dict[str, Any] | None:
     """Update slot status (OPEN, FULL, ON_LEAVE)."""
     init_portal_db(db_path)
     norm_status = status.strip().upper()
@@ -1469,7 +1563,7 @@ def update_doctor_slot_status(slot_id: int, doctor_email: str, is_admin: bool, s
     }
 
 
-def delete_doctor_slot(slot_id: int, doctor_email: str, is_admin: bool, db_path: Path = DEFAULT_DB_PATH) -> bool:
+def delete_doctor_slot(slot_id: int, doctor_email: str, is_admin: bool, db_path: Path | None = None) -> bool:
     """Delete a doctor availability slot."""
     init_portal_db(db_path)
     with _connect(db_path) as conn:
@@ -1506,7 +1600,7 @@ def _serialize_consultation(r: sqlite3.Row) -> dict[str, Any]:
     }
 
 
-def list_doctor_consultations(doctor_email: str, is_admin: bool = False, db_path: Path = DEFAULT_DB_PATH) -> list[dict[str, Any]]:
+def list_doctor_consultations(doctor_email: str, is_admin: bool = False, db_path: Path | None = None) -> list[dict[str, Any]]:
     """Return clinical triage consultations assigned to the doctor or matching nearby open triage."""
     init_portal_db(db_path)
     norm = doctor_email.strip().lower()
@@ -1514,7 +1608,10 @@ def list_doctor_consultations(doctor_email: str, is_admin: bool = False, db_path
         if is_admin:
             rows = conn.execute("SELECT * FROM doctor_consultations ORDER BY id DESC").fetchall()
         else:
-            prof = conn.execute("SELECT specialty FROM doctor_profiles WHERE doctor_email = ?", (norm,)).fetchone()
+            prof = conn.execute(
+                "SELECT specialty FROM doctor_profiles WHERE doctor_email = ? AND verification_status = 'VERIFIED'",
+                (norm,),
+            ).fetchone()
             doc_spec = str(prof["specialty"] or "").strip().lower() if prof else ""
             if doc_spec:
                 rows = conn.execute(
@@ -1532,7 +1629,7 @@ def list_doctor_consultations(doctor_email: str, is_admin: bool = False, db_path
     return [_serialize_consultation(r) for r in rows]
 
 
-def create_doctor_consultation(payload: dict[str, Any], db_path: Path = DEFAULT_DB_PATH) -> dict[str, Any]:
+def create_doctor_consultation(payload: dict[str, Any], db_path: Path | None = None) -> dict[str, Any]:
     """Create a consultation triage entry routed to a nearby matching physician."""
     init_portal_db(db_path)
     now = _now_iso()
@@ -1543,9 +1640,20 @@ def create_doctor_consultation(payload: dict[str, Any], db_path: Path = DEFAULT_
     dist_val = payload.get("distanceKm")
     distance_km = float(dist_val) if dist_val is not None else None
 
-    if not target_email:
-        matches = list_doctor_directory(specialty=target_spec, db_path=db_path)
-        target_email = matches[0]["doctorEmail"] if matches else "dr.kavya@smartcare.health"
+    # A client-supplied address is not proof that a physician is verified or
+    # enrolled in the portal. Only route patient details to reviewed profiles;
+    # otherwise keep the request in the internal triage queue.
+    matches = list_doctor_directory(specialty=target_spec, db_path=db_path)
+    verified_matching = [
+        match for match in matches if (not target_spec) or match.get("specialtyMatch")
+    ]
+    verified_emails = {str(match["doctorEmail"]).strip().lower() for match in verified_matching}
+    if target_email not in verified_emails:
+        target_email = (
+            verified_matching[0]["doctorEmail"]
+            if verified_matching and not target_email
+            else "triage-queue@smartcare.health"
+        )
 
     with _connect(db_path) as conn:
         cur = conn.execute(
@@ -1581,11 +1689,14 @@ def create_doctor_consultation(payload: dict[str, Any], db_path: Path = DEFAULT_
             "/doctor/consultations",
             db_path,
         )
+    recipient_label = target_hospital or target_email
+    if target_email == "triage-queue@smartcare.health":
+        recipient_label = "the SmartCare triage queue"
     create_notification(
         payload["patientEmail"].strip().lower(),
         "CONSULTATION",
         "Symptom Brief Dispatched",
-        f"Shared with {target_hospital or target_email} ({target_spec or 'Attending Physician'}).",
+        f"Shared with {recipient_label} ({target_spec or 'Attending Physician'}).",
         "/history",
         db_path,
     )
@@ -1599,7 +1710,7 @@ def update_doctor_consultation(
     status: str | None = None,
     doctor_notes: str | None = None,
     ai_brief: str | None = None,
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> dict[str, Any] | None:
     """Update consultation workflow state, clinician notes, or stored AI prep brief."""
     init_portal_db(db_path)
@@ -1611,16 +1722,32 @@ def update_doctor_consultation(
             return None
         if not is_admin and row["doctor_email"] not in {norm_actor, "triage-queue@smartcare.health"}:
             raise PermissionError("Only the assigned doctor can update this consultation.")
+        claiming_queue_case = not is_admin and row["doctor_email"] == "triage-queue@smartcare.health"
+        if claiming_queue_case:
+            profile = conn.execute(
+                "SELECT specialty FROM doctor_profiles WHERE doctor_email = ? AND verification_status = 'VERIFIED'",
+                (norm_actor,),
+            ).fetchone()
+            doctor_specialty = str(profile["specialty"] or "").strip().casefold() if profile else ""
+            target_specialty = str(row["target_specialty"] or "").strip().casefold()
+            if not doctor_specialty or (
+                target_specialty
+                and target_specialty not in doctor_specialty
+                and doctor_specialty not in target_specialty
+            ):
+                raise PermissionError("Doctor specialty is not authorized for this triage consultation.")
         next_status = status.strip().upper() if status else row["status"]
         if next_status not in {"AWAITING_REVIEW", "SCHEDULED", "FOLLOW_UP", "COMPLETED"}:
             next_status = row["status"]
         next_notes = doctor_notes.strip() if doctor_notes is not None else row["doctor_notes"]
         next_brief = ai_brief.strip() if ai_brief is not None else row["ai_brief"]
         next_owner = norm_actor if (row["doctor_email"] == "triage-queue@smartcare.health" and not is_admin) else row["doctor_email"]
-        conn.execute(
-            "UPDATE doctor_consultations SET doctor_email = ?, status = ?, doctor_notes = ?, ai_brief = ?, updated_at = ? WHERE id = ?",
-            (next_owner, next_status, next_notes, next_brief, now, consult_id),
+        cursor = conn.execute(
+            "UPDATE doctor_consultations SET doctor_email = ?, status = ?, doctor_notes = ?, ai_brief = ?, updated_at = ? WHERE id = ? AND doctor_email = ?",
+            (next_owner, next_status, next_notes, next_brief, now, consult_id, row["doctor_email"]),
         )
+        if cursor.rowcount != 1:
+            raise PermissionError("Consultation assignment changed; reload and try again.")
         updated = conn.execute("SELECT * FROM doctor_consultations WHERE id = ?", (consult_id,)).fetchone()
     log_audit(actor_email, "DOCTOR" if not is_admin else "ADMIN", "CONSULTATION_UPDATED", f"Consultation #{consult_id}", f"Status: {next_status}", db_path)
     create_notification(
@@ -1640,7 +1767,7 @@ def create_notification(
     title: str,
     message: str,
     link_to: str = "",
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> dict[str, Any]:
     """Persist an in-app notification for a specific authenticated account email."""
     init_portal_db(db_path)
@@ -1670,7 +1797,7 @@ def list_notifications(
     recipient_email: str,
     unread_only: bool = False,
     limit: int = 40,
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> dict[str, Any]:
     """Fetch user notifications and total unread count."""
     init_portal_db(db_path)
@@ -1711,7 +1838,7 @@ def list_notifications(
 def mark_notification_read(
     notif_id: int,
     recipient_email: str,
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Path | None = None,
 ) -> dict[str, Any] | None:
     """Mark a single notification as read if owned by the recipient."""
     init_portal_db(db_path)
@@ -1737,7 +1864,7 @@ def mark_notification_read(
     }
 
 
-def mark_all_notifications_read(recipient_email: str, db_path: Path = DEFAULT_DB_PATH) -> int:
+def mark_all_notifications_read(recipient_email: str, db_path: Path | None = None) -> int:
     """Mark all notifications for the given account as read."""
     init_portal_db(db_path)
     norm = recipient_email.strip().lower()
@@ -1746,7 +1873,7 @@ def mark_all_notifications_read(recipient_email: str, db_path: Path = DEFAULT_DB
         return int(cur.rowcount)
 
 
-def record_ai_telemetry(module: str, category: str, urgency: str = "NONE", db_path: Path = DEFAULT_DB_PATH) -> None:
+def record_ai_telemetry(module: str, category: str, urgency: str = "NONE", db_path: Path | None = None) -> None:
     """Record anonymized AI module invocation telemetry without storing patient PII."""
     init_portal_db(db_path)
     with _connect(db_path) as conn:
@@ -1756,7 +1883,7 @@ def record_ai_telemetry(module: str, category: str, urgency: str = "NONE", db_pa
         )
 
 
-def get_admin_report_summary(db_path: Path = DEFAULT_DB_PATH) -> dict[str, Any]:
+def get_admin_report_summary(db_path: Path | None = None) -> dict[str, Any]:
     """Aggregate operational, clinical triage telemetry, onboarding, and safety reports for admins."""
     init_portal_db(db_path)
     with _connect(db_path) as conn:

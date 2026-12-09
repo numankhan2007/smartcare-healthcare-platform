@@ -1,0 +1,14 @@
+CREATE TABLE health_service.meal_logs (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    meal_type VARCHAR(24) NOT NULL,
+    food_items VARCHAR(300) NOT NULL,
+    calories INTEGER NOT NULL CHECK (calories >= 0 AND calories <= 5000),
+    protein_g DOUBLE PRECISION NOT NULL DEFAULT 0,
+    carbs_g DOUBLE PRECISION NOT NULL DEFAULT 0,
+    fat_g DOUBLE PRECISION NOT NULL DEFAULT 0,
+    fiber_g DOUBLE PRECISION NOT NULL DEFAULT 0,
+    logged_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    notes VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

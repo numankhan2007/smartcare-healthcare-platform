@@ -11,7 +11,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 
 /**
- * Persisted SOS assistance alert dispatched to registered caregivers.
+ * Persisted SOS assistance request. Persistence does not imply caregiver delivery.
  */
 @Entity
 @Table(name = "sos_alerts")

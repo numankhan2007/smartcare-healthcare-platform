@@ -20,10 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:caretaker_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;INIT=CREATE SCHEMA IF NOT EXISTS caretaker_service",
-        "spring.datasource.username=sa",
-        "spring.datasource.password=",
-        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "spring.jpa.hibernate.ddl-auto=validate",
         "jwt.secret=test-only-jwt-secret-key-with-at-least-32-bytes!"
 })
 @AutoConfigureMockMvc
@@ -71,13 +68,15 @@ class CaretakerServiceIntegrationTests {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.fullName").value("Meera Sundaram"));
 
-        // SOS trigger notifies caregiver and returns emergency disclaimer
+        // SOS is persisted locally; response must not claim caregiver delivery.
         mockMvc.perform(post("/api/v1/sos/trigger")
                         .header("Authorization", token(1L))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"message\":\"Feeling dizzy, need assistance\",\"locationLabel\":\"Home - Indiranagar\"}"))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.notifiedCount").value(1))
+                .andExpect(jsonPath("$.notifiedCount").value(0))
+                .andExpect(jsonPath("$.deliveryStatus").value("NOT_SENT"))
+                .andExpect(jsonPath("$.disclaimer").value(org.hamcrest.Matchers.containsString("did not contact your caregiver")))
                 .andExpect(jsonPath("$.alert.caregiverName").value("Meera Sundaram"))
                 .andExpect(jsonPath("$.alert.status").value("ACTIVE"));
 

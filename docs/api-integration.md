@@ -12,16 +12,17 @@ All frontend traffic routes through `api-gateway` (`/api/v1/**`). No direct serv
 | Password Update | `user-service` | `POST /api/v1/auth/change-password` | Authenticated | `/settings` |
 | Current User | `user-service` | `GET /api/v1/users/me` | Authenticated | Session hydration (`AuthContext`) |
 | Profile Identity | `user-service` | `PUT /api/v1/users/{id}` | Owner / `ADMIN` | `/settings` |
-| Admin Users | `user-service` | `GET /api/v1/users`, `PUT /api/v1/users/{id}/role`, `DELETE /api/v1/users/{id}` | `ADMIN` | `/admin`, `/admin/users` |
-| Health Profile | `patient-service` | `GET /api/v1/patients/me/profile`, `PUT /api/v1/patients/me/profile` | Authenticated | `/profile`, symptom/calorie prefill |
+| Admin Users | `user-service` | `GET /api/v1/admin/users?page=&size=`, `PUT /api/v1/users/{id}/role`, `DELETE /api/v1/users/{id}` | `ADMIN` | `/admin`, `/admin/users` (routed through `api-gateway` `/api/v1/admin/**`) |
+| Health Profile | `patient-service` | `GET /api/v1/patients/me/profile`, `PUT /api/v1/patients/me/profile`, `GET /api/v1/patients/{userId}/profile` (`PATIENT` owner or `ADMIN` only; `DOCTOR` denied) | Authenticated | `/profile`, symptom/calorie prefill |
 | Symptom History | `patient-service` | `GET /api/v1/patients/me/assessments`, `POST /api/v1/patients/me/assessments` | Authenticated | `/symptom-check`, `/assessment/:id`, `/history`, `/dashboard` |
-| Facility Search | `hospital-service` | `GET /api/v1/hospitals`, `GET /api/v1/hospitals/{id}` | Public | `/find-care`, `/find-care/:id` |
-| Doctor Search | `hospital-service` | `GET /api/v1/doctors`, `GET /api/v1/doctors/specializations` | Public | `/find-care`, `/find-care/:id` |
+| Facility Search | `hospital-service` | `GET /api/v1/hospitals`, `GET /api/v1/hospitals/{id}` | Public backend API (`Find Care` UI requires sign-in) | `/find-care`, `/find-care/:id` |
+| Doctor Search | `hospital-service` | `GET /api/v1/doctors`, `GET /api/v1/doctors/specializations` | Public backend API | `/find-care`, `/find-care/:id` |
 | Caregivers | `caretaker-service` | `GET/POST/DELETE /api/v1/caretakers` | Authenticated (`PATIENT` owner) | `/caretakers` |
-| SOS Alerts | `caretaker-service` | `GET /api/v1/sos`, `POST /api/v1/sos/trigger`, `PATCH /api/v1/sos/{id}/status` | Authenticated (`PATIENT` owner) | `/caretakers` |
+| SOS Alerts | `caretaker-service` | `GET /api/v1/sos`, `POST /api/v1/sos/trigger` (`deliveryStatus: NOT_SENT`), `PATCH /api/v1/sos/{id}/status` | Authenticated (`PATIENT` owner) | `/caretakers` |
 | Diet Tracking | `health-service` | `GET /api/v1/diet/estimate`, `GET/POST/DELETE /api/v1/diet/meals`, `GET /api/v1/diet/summary` | Authenticated (`estimate` public) | `/health-tracking`, `/dashboard` |
 | AI Triage & Voice | `ai-service` | `POST /api/v1/ai/symptoms/analyze`, `POST /api/v1/ai/voice/intent` | Public | `/symptom-check` |
-| Lab Report Parser | `ai-service` | `POST /api/v1/ai/reports/analyze`, `POST /api/v1/ai/reports/analyze-text` | Public | `/reports` (results saved in client session storage) |
+| Lab Report Parser | `ai-service` | `POST /api/v1/ai/reports/analyze`, `POST /api/v1/ai/reports/analyze-text` | Authenticated `PATIENT` (Bearer token forwarded) | `/reports` (local parsing of text/PDF only; standalone image OCR and Gemini PHI calls are disabled) |
+| Portal Consent & Workflows | `ai-service` | `/api/v1/ai/portal/*` (invitations, consent scopes, caretaker brief, patient snapshot, doctor profile/slots/consultations, health content, pending providers, audit logs, notifications) | Authenticated (`PATIENT`/`CAREGIVER`/`DOCTOR`/`ADMIN` per route) | `/caretakers`, `/caretaker/*`, `/doctor/*`, `/admin/*`, `/notifications` |
 | OSM Geolocation | `ai-service` | `GET /api/v1/ai/locations/geocode`, `GET /api/v1/ai/locations/nearby-hospitals` | Public | `/find-care` |
 | AI Telemetry | `ai-service` | `GET /api/v1/ai/metrics`, `GET /health` | Public / Proxy | `/admin/ai-monitoring` |
 
@@ -30,8 +31,8 @@ All frontend traffic routes through `api-gateway` (`/api/v1/**`). No direct serv
 | Requested Feature | Target Route(s) | Responsible Service | Current Reality / Frontend Handling |
 | --- | --- | --- | --- |
 | Password recovery & account verification | `/forgot-password`, `/reset-password`, `/verify-account` | `user-service` | No email/OTP recovery endpoints exist; pages explain self-service recovery is unavailable and show password change inside `/settings`. |
-| Patient self-delete & notification prefs | `/settings` | `user-service` | `DELETE /api/v1/users/{id}` requires `ADMIN`; preference persistence is unavailable and clearly indicated. |
-| Caretaker invitations & patient consent views | `/caretaker/dashboard`, `/caretaker/patients/:id`, `/caretaker/invitations` | `caretaker-service`, `patient-service` | `patient-service` currently permits `ADMIN`, `DOCTOR`, or owner only (`CAREGIVER` denied); `caretaker-service` scopes solely by `patientUserId`. Screens disclose this contract gap honestly without mock patient records. |
-| Provider admin CRUD & verification metadata | `/admin/providers` | `hospital-service` | Only read endpoints exist (`GET /hospitals`, `GET /doctors`). Admin view lists live providers read-only and notes missing write/verification APIs. |
-| Health CMS & immutable audit logs | `/admin/health-content`, `/admin/audit-logs` | Dedicated CMS / Gateway Audit | No backend tables or APIs exist yet; admin views state missing backend persistence rather than inventing logs. |
-| Real outbound SMS/email SOS dispatch | `/caretakers` | `caretaker-service` | SOS alerts save to `sos_alerts` DB table cleanly; external SMS/email gateway integration is not configured. |
+| Patient self-delete | `/settings` | `user-service` | `DELETE /api/v1/users/{id}` requires `ADMIN`; patient deletion creates a tracked support ticket in `ai-service` SQLite store (`user_preferences` stores notification settings). |
+| Caretaker invitations & patient consent views (SQLite transitional) | `/caretaker/dashboard`, `/caretaker/patients/:id`, `/caretaker/invitations` | `ai-service` (`portal_store`) + `caretaker-service` | Enforced in `ai-service` SQLite store (`PATIENT` consent grants/revocations); migration to an authoritative relational consent service remains open. `patient-service` strictly permits owner or `ADMIN` only. |
+| Verified provider onboarding & credential workflow | `/admin/providers` | `ai-service` + `hospital-service` | New `/api/v1/ai/portal/providers` submissions start as `PENDING_REVIEW` (`verified: false`) and are hidden from public Find Care until verified by an external workflow. |
+| Production durability & KMS audit trail | `/admin/health-content`, `/admin/audit-logs` | `ai-service` SQLite -> PostgreSQL | Operational CMS/audit logs currently persist in `ai-service` SQLite volume; PostgreSQL migration + tamper-resistant archival remain open before production. |
+| Real outbound SMS/email SOS dispatch | `/caretakers` | `caretaker-service` | SOS alerts save to `sos_alerts` (`deliveryStatus: NOT_SENT`); external SMS/email gateway integration is not configured. |

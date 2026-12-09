@@ -63,25 +63,9 @@ export function AssessmentResultPage() {
     };
   }, [id, token, state?.aiResult]);
 
-  if (loading) {
-    return <div className="sc-card p-8 text-sm text-[var(--color-ink-muted)]">Loading assessment record...</div>;
-  }
-
-  if (!state?.aiResult && !historyRecord) {
-    return (
-      <EmptyState
-        icon={Stethoscope}
-        title="Assessment Not Found"
-        description={loadErr || 'This symptom assessment could not be loaded. Start a new assessment or check your saved history.'}
-        actionLabel="Start Symptom Check"
-        actionTo="/symptom-check"
-      />
-    );
-  }
-
   const ai = state?.aiResult;
-  const specialist = ai?.recommended_specialist ?? historyRecord!.recommendedSpecialist;
-  const urgency = ai?.urgency ?? historyRecord!.urgency;
+  const specialist = ai?.recommended_specialist ?? historyRecord?.recommendedSpecialist ?? '';
+  const urgency = ai?.urgency ?? historyRecord?.urgency ?? 'MODERATE';
   const reportedSymptoms = state?.reported?.symptomsDetail || state?.reported?.mainSymptom || historyRecord?.symptoms || '—';
   const reportedSeverity = state?.reported?.severity ?? historyRecord?.severity ?? 'MODERATE';
   const reportedDuration = state?.reported?.duration ?? historyRecord?.duration ?? 'Not specified';
@@ -92,7 +76,7 @@ export function AssessmentResultPage() {
   const redFlag = ai?.red_flag_warning ?? null;
 
   useEffect(() => {
-    if (!specialist || specialist === '—') return;
+    if (loading || !specialist || specialist === '—') return;
     let active = true;
     setDetectingDoctors(true);
 
@@ -152,7 +136,23 @@ export function AssessmentResultPage() {
     return () => {
       active = false;
     };
-  }, [specialist]);
+  }, [loading, specialist]);
+
+  if (loading) {
+    return <div className="sc-card p-8 text-sm text-[var(--color-ink-muted)]">Loading assessment record...</div>;
+  }
+
+  if (!state?.aiResult && !historyRecord) {
+    return (
+      <EmptyState
+        icon={Stethoscope}
+        title="Assessment Not Found"
+        description={loadErr || 'This symptom assessment could not be loaded. Start a new assessment or check your saved history.'}
+        actionLabel="Start Symptom Check"
+        actionTo="/symptom-check"
+      />
+    );
+  }
 
   const targetDoctor = nearbyDoctors[selectedDoctorIndex] ?? null;
 

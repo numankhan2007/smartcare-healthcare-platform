@@ -54,7 +54,14 @@ class AuthServiceTest {
         properties.setSecret(TEST_SECRET);
         properties.setExpirationMs(3_600_000L);
         jwtService = new JwtService(properties);
-        authService = new AuthService(userRepository, passwordEncoder, jwtService, TEST_SUPABASE_SECRET);
+        authService = new AuthService(
+                userRepository,
+                passwordEncoder,
+                jwtService,
+                TEST_SUPABASE_SECRET,
+                "https://smartcare-project.supabase.co",
+                "authenticated"
+        );
     }
 
     @Test
@@ -155,7 +162,11 @@ class AuthServiceTest {
         Instant now = Instant.now();
         String supaJwt = Jwts.builder()
                 .subject("supa-uuid-123")
+                .issuer("https://smartcare-project.supabase.co/auth/v1")
+                .audience().add("authenticated").and()
                 .claim("email", "supabase.user@example.com")
+                .claim("role", "authenticated")
+                .claim("is_anonymous", false)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plusSeconds(300)))
                 .signWith(Keys.hmacShaKeyFor(TEST_SUPABASE_SECRET.getBytes(StandardCharsets.UTF_8)), Jwts.SIG.HS256)
@@ -175,5 +186,26 @@ class AuthServiceTest {
         assertEquals(99L, response.user().id());
         assertEquals("Supabase Patient", response.user().fullName());
         assertTrue(jwtService.isTokenValid(response.accessToken()));
+    }
+
+    @Test
+    void exchangeSupabaseToken_rejectsWrongIssuerAudienceAndAnonymousUser() {
+        Instant now = Instant.now();
+        String supaJwt = Jwts.builder()
+                .subject("supa-uuid-123")
+                .issuer("https://attacker-project.supabase.co/auth/v1")
+                .audience().add("other-audience").and()
+                .claim("email", "supabase.user@example.com")
+                .claim("role", "authenticated")
+                .claim("is_anonymous", true)
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plusSeconds(300)))
+                .signWith(Keys.hmacShaKeyFor(TEST_SUPABASE_SECRET.getBytes(StandardCharsets.UTF_8)), Jwts.SIG.HS256)
+                .compact();
+
+        assertThrows(InvalidCredentialsException.class, () -> authService.exchangeSupabaseToken(
+                new SupabaseExchangeRequest(supaJwt, "Supabase Patient")
+        ));
+        verify(userRepository, never()).findByEmail(any());
     }
 }

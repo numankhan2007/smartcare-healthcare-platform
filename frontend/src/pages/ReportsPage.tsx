@@ -41,7 +41,7 @@ Vitamin B12: 240 pg/mL`,
 ];
 
 export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void }) {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const [selectedCategory, setSelectedCategory] = useState('cbc_lipid');
   const [reportText, setReportText] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -63,8 +63,12 @@ export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (!token) {
+      setError('Please sign in again to analyze lab reports.');
+      return;
+    }
     if (!selectedFile && reportText.trim().length < 5) {
-      setError('Upload a lab report file (.txt, .csv, .pdf) or paste report text.');
+      setError('Upload a lab report file (.txt, .csv, .json, .pdf) or paste report text.');
       return;
     }
 
@@ -75,9 +79,9 @@ export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void 
         const fd = new FormData();
         fd.append('file', selectedFile);
         if (reportText.trim()) fd.append('report_text', reportText.trim());
-        res = await smartcareApi.analyzeReportUpload(fd);
+        res = await smartcareApi.analyzeReportUpload(fd, token);
       } else {
-        res = await smartcareApi.analyzeReportText(reportText.trim());
+        res = await smartcareApi.analyzeReportText(reportText.trim(), token);
       }
       setResult(res);
       setSavedReports(saveAnalyzedReport(res, user?.id));
@@ -136,7 +140,7 @@ export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void 
           <div className="space-y-2 rounded-xl border border-dashed border-[var(--color-border-strong)] bg-[var(--color-bg)] p-4">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="report-file" className="block text-sm font-medium text-[var(--color-navy)]">
-                Upload report file (.txt, .csv, .pdf, .png, .jpg) <span aria-hidden="true">*</span>
+                Upload report file (.txt, .csv, .json, .pdf) <span aria-hidden="true">*</span>
               </label>
               {selectedFile && (
                 <button
@@ -153,10 +157,13 @@ export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void 
               ref={fileInputRef}
               id="report-file"
               type="file"
-              accept=".txt,.csv,.json,.pdf,.png,.jpg,.jpeg,.webp"
+              accept=".txt,.csv,.json,.pdf"
               onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
               className="block w-full text-sm text-[var(--color-ink-muted)] file:mr-3 file:min-h-10 file:rounded-lg file:border file:border-[var(--color-border-strong)] file:bg-white file:px-3.5 file:py-2 file:text-sm file:font-medium file:text-[var(--color-navy)]"
             />
+            <p className="text-[11px] text-[var(--color-ink-muted)] m-0">
+              Text is extracted locally without sending reports to external AI processors. Standalone image OCR is currently disabled.
+            </p>
           </div>
 
           <div className="space-y-2">
@@ -189,8 +196,8 @@ export function ReportsPage({ onAnnounce }: { onAnnounce: (msg: string) => void 
 
           <AiWorkingIndicator
             active={loading}
-            label="Analyzing lab report with Gemini & biomarker parser..."
-            detail="Reading uploaded PDF/image/text and flagging out-of-range measurements."
+            label="Analyzing lab report with local biomarker parser..."
+            detail="Reading uploaded PDF or pasted text locally and flagging out-of-range measurements."
             completedText={result ? `Analyzed ${result.markers.length} biomarkers (${result.abnormal_count} flagged): ${result.summary.slice(0, 120)}` : undefined}
           />
 

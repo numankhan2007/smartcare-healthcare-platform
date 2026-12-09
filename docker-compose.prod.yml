@@ -1,0 +1,180 @@
+# Production overlay: expose only the API gateway. Serve the static frontend
+# through the deployment's edge/CDN and route its API origin to the gateway.
+secrets:
+  postgres_ca:
+    file: ${POSTGRES_CA_CERT_FILE:?Set POSTGRES_CA_CERT_FILE to the PostgreSQL CA PEM path}
+
+services:
+  postgres:
+    # Local Compose PostgreSQL is for development only. Production must use an
+    # externally managed PostgreSQL endpoint with a certificate matching DB_HOST.
+    profiles: [local-database]
+    ports: !reset []
+
+  user-service:
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: ${DB_HOST:?Set DB_HOST to the external PostgreSQL certificate hostname}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME:?Set DB_NAME}
+      SPRING_FLYWAY_URL: jdbc:postgresql://${DB_HOST}:${DB_PORT:-5432}/${DB_NAME}?sslmode=verify-full&sslrootcert=/run/secrets/postgres-ca
+      SPRING_FLYWAY_USER: smartcare_user_migrator
+      SPRING_FLYWAY_PASSWORD: ${USER_SERVICE_MIGRATOR_DB_PASSWORD:?Set USER_SERVICE_MIGRATOR_DB_PASSWORD}
+      SPRING_FLYWAY_DEFAULT_SCHEMA: user_service_migrations
+      SPRING_FLYWAY_SCHEMAS: user_service,user_service_migrations
+    ports: !reset []
+    depends_on: !override []
+    secrets:
+      - source: postgres_ca
+        target: postgres-ca
+
+  patient-service:
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: ${DB_HOST:?Set DB_HOST to the external PostgreSQL certificate hostname}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME:?Set DB_NAME}
+      SPRING_FLYWAY_URL: jdbc:postgresql://${DB_HOST}:${DB_PORT:-5432}/${DB_NAME}?sslmode=verify-full&sslrootcert=/run/secrets/postgres-ca
+      SPRING_FLYWAY_USER: smartcare_patient_migrator
+      SPRING_FLYWAY_PASSWORD: ${PATIENT_SERVICE_MIGRATOR_DB_PASSWORD:?Set PATIENT_SERVICE_MIGRATOR_DB_PASSWORD}
+      SPRING_FLYWAY_DEFAULT_SCHEMA: patient_service_migrations
+      SPRING_FLYWAY_SCHEMAS: patient_service,patient_service_migrations
+    ports: !reset []
+    depends_on: !override []
+    secrets:
+      - source: postgres_ca
+        target: postgres-ca
+
+  hospital-service:
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: ${DB_HOST:?Set DB_HOST to the external PostgreSQL certificate hostname}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME:?Set DB_NAME}
+      SPRING_FLYWAY_URL: jdbc:postgresql://${DB_HOST}:${DB_PORT:-5432}/${DB_NAME}?sslmode=verify-full&sslrootcert=/run/secrets/postgres-ca
+      SPRING_FLYWAY_USER: smartcare_hospital_migrator
+      SPRING_FLYWAY_PASSWORD: ${HOSPITAL_SERVICE_MIGRATOR_DB_PASSWORD:?Set HOSPITAL_SERVICE_MIGRATOR_DB_PASSWORD}
+      SPRING_FLYWAY_DEFAULT_SCHEMA: hospital_service_migrations
+      SPRING_FLYWAY_SCHEMAS: hospital_service,hospital_service_migrations
+    ports: !reset []
+    depends_on: !override []
+    secrets:
+      - source: postgres_ca
+        target: postgres-ca
+
+  caretaker-service:
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: ${DB_HOST:?Set DB_HOST to the external PostgreSQL certificate hostname}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME:?Set DB_NAME}
+      SPRING_FLYWAY_URL: jdbc:postgresql://${DB_HOST}:${DB_PORT:-5432}/${DB_NAME}?sslmode=verify-full&sslrootcert=/run/secrets/postgres-ca
+      SPRING_FLYWAY_USER: smartcare_caretaker_migrator
+      SPRING_FLYWAY_PASSWORD: ${CARETAKER_SERVICE_MIGRATOR_DB_PASSWORD:?Set CARETAKER_SERVICE_MIGRATOR_DB_PASSWORD}
+      SPRING_FLYWAY_DEFAULT_SCHEMA: caretaker_service_migrations
+      SPRING_FLYWAY_SCHEMAS: caretaker_service,caretaker_service_migrations
+    ports: !reset []
+    depends_on: !override []
+    secrets:
+      - source: postgres_ca
+        target: postgres-ca
+
+  health-service:
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: ${DB_HOST:?Set DB_HOST to the external PostgreSQL certificate hostname}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME:?Set DB_NAME}
+      SPRING_FLYWAY_URL: jdbc:postgresql://${DB_HOST}:${DB_PORT:-5432}/${DB_NAME}?sslmode=verify-full&sslrootcert=/run/secrets/postgres-ca
+      SPRING_FLYWAY_USER: smartcare_health_migrator
+      SPRING_FLYWAY_PASSWORD: ${HEALTH_SERVICE_MIGRATOR_DB_PASSWORD:?Set HEALTH_SERVICE_MIGRATOR_DB_PASSWORD}
+      SPRING_FLYWAY_DEFAULT_SCHEMA: health_service_migrations
+      SPRING_FLYWAY_SCHEMAS: health_service,health_service_migrations
+    ports: !reset []
+    depends_on: !override []
+    secrets:
+      - source: postgres_ca
+        target: postgres-ca
+
+  ai-service:
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SMARTCARE_ENVIRONMENT: production
+    ports: !reset []
+
+  api-gateway:
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports: !override
+      - "8080:8080"
+
+  frontend:
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:rw,noexec,nosuid,size=32m
+      - /var/run:rw,noexec,nosuid,size=16m
+      - /tmp:rw,noexec,nosuid,size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+      - NET_BIND_SERVICE
+    ports: !reset []

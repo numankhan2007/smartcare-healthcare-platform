@@ -8,11 +8,12 @@ import com.smartcare.user.entity.User;
 import com.smartcare.user.exception.DuplicateEmailException;
 import com.smartcare.user.exception.UserNotFoundException;
 import com.smartcare.user.repository.UserRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
 import java.util.Locale;
 
 /**
@@ -44,11 +45,8 @@ public class UserService {
     }
 
     @Transactional(readOnly = true)
-    public List<UserResponse> getAllUsers() {
-        return userRepository.findAll()
-                .stream()
-                .map(UserResponse::fromEntity)
-                .toList();
+    public Page<UserResponse> getUsers(Pageable pageable) {
+        return userRepository.findAll(pageable).map(UserResponse::fromEntity);
     }
 
     @Transactional(readOnly = true)

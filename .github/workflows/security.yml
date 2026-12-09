@@ -1,0 +1,274 @@
+name: Security & Supply Chain
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "ai-service/**"
+      - "database/**"
+      - "docker-compose*.yml"
+      - ".env.example"
+      - ".github/**"
+  push:
+    branches: [main, "develop/**", "feat/**", "fix/**"]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "ai-service/**"
+      - "database/**"
+      - "docker-compose*.yml"
+      - ".env.example"
+      - ".github/**"
+  schedule:
+    - cron: "37 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-audit:
+    name: Dependency Vulnerability Audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Audit Python requirements (pip-audit)
+        uses: pypa/gh-action-pip-audit@1220774d901786e6f652ae159f7b6bc8fea6d266 # v1.1.0
+        with:
+          inputs: ai-service/requirements.txt
+          require-hashes: true
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Audit frontend npm dependencies
+        working-directory: frontend
+        run: npm audit --audit-level=high
+      - name: Scan repository dependencies with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          scanners: "vuln"
+          severity: "HIGH,CRITICAL"
+          ignore-unfixed: true
+          trivy-config: ".github/security/trivy.yaml"
+          format: "table"
+          exit-code: "1"
+
+  secret-and-iac-scan:
+    name: Secret & IaC Scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Scan repository for hardcoded secrets (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          scanners: "secret"
+          severity: "LOW,MEDIUM,HIGH,CRITICAL"
+          trivy-config: ".github/security/trivy.yaml"
+          format: "table"
+          exit-code: "1"
+      - name: Scan Dockerfiles and Compose IaC (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          scanners: "misconfig"
+          severity: "HIGH,CRITICAL"
+          trivy-config: ".github/security/trivy.yaml"
+          format: "table"
+          exit-code: "1"
+      - name: Generate SARIF security report for Code Scanning
+        if: always() && github.event_name != 'pull_request'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          scanners: "vuln,secret,misconfig"
+          severity: "HIGH,CRITICAL"
+          ignore-unfixed: true
+          trivy-config: ".github/security/trivy.yaml"
+          format: "sarif"
+          output: "trivy-fs.sarif"
+          exit-code: "0"
+      - name: Upload SARIF report to GitHub Code Scanning
+        if: always() && github.event_name != 'pull_request' && hashFiles('trivy-fs.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: "trivy-fs.sarif"
+          category: "trivy-fs"
+
+  container-verify:
+    name: Container Verification
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ai-service
+            context: ai-service
+            dockerfile: ai-service/Dockerfile
+            build_args: ""
+          - name: frontend
+            context: frontend
+            dockerfile: frontend/Dockerfile
+            build_args: ""
+          - name: api-gateway
+            context: backend
+            dockerfile: backend/Dockerfile.service
+            build_args: "SERVICE=api-gateway"
+          - name: user-service
+            context: backend
+            dockerfile: backend/Dockerfile.service
+            build_args: "SERVICE=user-service"
+          - name: patient-service
+            context: backend
+            dockerfile: backend/Dockerfile.service
+            build_args: "SERVICE=patient-service"
+          - name: hospital-service
+            context: backend
+            dockerfile: backend/Dockerfile.service
+            build_args: "SERVICE=hospital-service"
+          - name: caretaker-service
+            context: backend
+            dockerfile: backend/Dockerfile.service
+            build_args: "SERVICE=caretaker-service"
+          - name: health-service
+            context: backend
+            dockerfile: backend/Dockerfile.service
+            build_args: "SERVICE=health-service"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build container image
+        run: |
+          if [[ -n "${{ matrix.build_args }}" ]]; then
+            docker build -f "${{ matrix.dockerfile }}" --build-arg "${{ matrix.build_args }}" -t "smartcare-${{ matrix.name }}:ci" "${{ matrix.context }}"
+          else
+            docker build -f "${{ matrix.dockerfile }}" -t "smartcare-${{ matrix.name }}:ci" "${{ matrix.context }}"
+          fi
+      - name: Scan container application libraries for HIGH/CRITICAL CVEs
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: "smartcare-${{ matrix.name }}:ci"
+          vuln-type: "library"
+          severity: "HIGH,CRITICAL"
+          ignore-unfixed: true
+          format: "table"
+          exit-code: "1"
+      - name: Report full OS and library image scan summary
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: "smartcare-${{ matrix.name }}:ci"
+          vuln-type: "os,library"
+          severity: "HIGH,CRITICAL"
+          ignore-unfixed: true
+          format: "table"
+          exit-code: "0"
+      - name: Generate CycloneDX SBOM for container image
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: "smartcare-${{ matrix.name }}:ci"
+          format: "cyclonedx-json"
+          output-file: "sbom-image-${{ matrix.name }}.cdx.json"
+          upload-artifact: "false"
+      - name: Upload container image SBOM artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: "sbom-image-${{ matrix.name }}"
+          path: "sbom-image-${{ matrix.name }}.cdx.json"
+          retention-days: 30
+
+  sbom-and-provenance:
+    name: SBOM & Build Provenance
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Java 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+          cache-dependency-path: backend/**/pom.xml
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build and verify release artifacts for SBOM and attestation
+        run: |
+          mkdir -p artifacts/backend
+          (cd backend && ./mvnw -B verify)
+          find backend -path "*/target/*.jar" ! -name "*.original" -exec cp {} artifacts/backend/ \;
+          (cd frontend && npm ci && npm test && npm run build && tar -czf ../artifacts/smartcare-frontend-dist.tar.gz -C dist .)
+          test -n "$(find artifacts/backend -maxdepth 1 -name '*.jar' -print -quit)"
+          test -s artifacts/smartcare-frontend-dist.tar.gz
+      - name: Generate repository CycloneDX SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: "."
+          format: "cyclonedx-json"
+          output-file: "artifacts/smartcare-source.cdx.json"
+          upload-artifact: "false"
+      - name: Verify SBOM output exists
+        run: test -s artifacts/smartcare-source.cdx.json
+      - name: Upload repository SBOM artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smartcare-source-sbom
+          path: artifacts/smartcare-source.cdx.json
+          retention-days: 30
+      - name: Attest build provenance for release artifacts and SBOM
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            artifacts/backend/*.jar
+            artifacts/smartcare-frontend-dist.tar.gz
+            artifacts/smartcare-source.cdx.json
+
+  security-gate:
+    name: Security & Supply Chain Gate
+    needs: [dependency-audit, secret-and-iac-scan, container-verify, sbom-and-provenance]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Verify all security and supply-chain jobs succeeded
+        run: |
+          for result in \
+            "${{ needs.dependency-audit.result }}" \
+            "${{ needs.secret-and-iac-scan.result }}" \
+            "${{ needs.container-verify.result }}" \
+            "${{ needs.sbom-and-provenance.result }}"; do
+            if [[ "$result" != "success" ]]; then
+              echo "Security check did not succeed (result=$result)" >&2
+              exit 1
+            fi
+          done

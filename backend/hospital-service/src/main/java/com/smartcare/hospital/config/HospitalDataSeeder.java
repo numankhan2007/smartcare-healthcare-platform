@@ -15,7 +15,7 @@ import java.util.List;
  * Seeds hospitals and doctors across major medical specialties when empty.
  */
 @Configuration
-@ConditionalOnProperty(name = "smartcare.seed.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "smartcare.seed.enabled", havingValue = "true")
 public class HospitalDataSeeder {
 
     @Bean

@@ -11,6 +11,16 @@ export interface UserProfile extends UserSummary {
   updatedAt: string;
 }
 
+export interface PageResponse<T> {
+  content: T[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  first: boolean;
+  last: boolean;
+}
+
 export interface LoginResponse {
   accessToken: string;
   tokenType: string;
@@ -39,7 +49,7 @@ export interface HospitalItem {
   city: string;
   latitude: number;
   longitude: number;
-  rating: number;
+  rating: number | null;
   emergencyAvailable: boolean;
   phone: string;
   website?: string;
@@ -48,7 +58,9 @@ export interface HospitalItem {
   specialties: string[];
   distanceKm: number | null;
   osmTags?: Record<string, string>;
-  source?: 'CURATED' | 'OSM' | 'VERIFIED';
+  source?: 'CURATED' | 'OSM' | 'VERIFIED' | 'ADMIN_SUBMITTED';
+  verified?: boolean;
+  verificationStatus?: string;
 }
 
 export interface PortalInvitation {
@@ -60,6 +72,9 @@ export interface PortalInvitation {
   relationship: string;
   permissions: string[];
   status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'REVOKED';
+  consentRevision?: number;
+  respondedAt?: string | null;
+  revokedAt?: string | null;
   caretakerPhone?: string;
   caregiverAge?: number | null;
   safeguardingNotes?: string;
@@ -615,7 +630,7 @@ async function request<T>(path: string, init: RequestOptions = {}, token?: strin
       const statusFallback =
         res.status === 401
           ? path.startsWith('/api/v1/auth/login')
-            ? 'Invalid email or password. Use one of the seeded demo accounts or create a new account.'
+            ? 'Invalid email or password. Please check your credentials or create an account.'
             : 'Authentication is required. Please sign in again.'
           : res.status === 403
             ? 'You do not have permission to perform this action.'
@@ -673,7 +688,33 @@ export const smartcareApi = {
       token
     ),
 
-  adminListUsers: (token: string) => request<UserProfile[]>('/api/v1/users', {}, token),
+  adminListUsers: async (token: string): Promise<UserProfile[]> => {
+    const pageSize = 100;
+    const users: UserProfile[] = [];
+    let pageNumber = 0;
+
+    while (true) {
+      const page = await request<PageResponse<UserProfile>>(
+        `/api/v1/admin/users?page=${pageNumber}&size=${pageSize}`,
+        {},
+        token
+      );
+      if (page.page !== pageNumber || page.size !== pageSize || !Array.isArray(page.content)) {
+        throw new Error('The user directory returned invalid pagination data.');
+      }
+      users.push(...page.content);
+      if (page.last) {
+        if (users.length !== page.totalElements || page.totalPages > pageNumber + 1) {
+          throw new Error('The user directory ended before all pages were loaded.');
+        }
+        return users;
+      }
+      if (page.content.length === 0 || page.totalPages <= pageNumber + 1) {
+        throw new Error('The user directory ended before all pages were loaded.');
+      }
+      pageNumber += 1;
+    }
+  },
 
   adminCreateUser: async (
     payload: { fullName: string; email: string; phoneNumber?: string; password: string; role: UserSummary['role'] },
@@ -716,19 +757,27 @@ export const smartcareApi = {
       timeoutMs: 45_000,
     }),
 
-  analyzeReportUpload: (formData: FormData) =>
-    request<ReportAnalysisResponse>('/api/v1/ai/reports/analyze', {
-      method: 'POST',
-      body: formData,
-      timeoutMs: 45_000,
-    }),
+  analyzeReportUpload: (formData: FormData, token: string) =>
+    request<ReportAnalysisResponse>(
+      '/api/v1/ai/reports/analyze',
+      {
+        method: 'POST',
+        body: formData,
+        timeoutMs: 45_000,
+      },
+      token
+    ),
 
-  analyzeReportText: (reportText: string, filename = 'pasted-report.txt') =>
-    request<ReportAnalysisResponse>('/api/v1/ai/reports/analyze-text', {
-      method: 'POST',
-      body: JSON.stringify({ report_text: reportText, filename }),
-      timeoutMs: 45_000,
-    }),
+  analyzeReportText: (reportText: string, token: string, filename = 'pasted-report.txt') =>
+    request<ReportAnalysisResponse>(
+      '/api/v1/ai/reports/analyze-text',
+      {
+        method: 'POST',
+        body: JSON.stringify({ report_text: reportText, filename }),
+        timeoutMs: 45_000,
+      },
+      token
+    ),
 
   parseVoiceIntent: (transcript: string) =>
     request<{ intent: string; route: string | null; extracted_symptoms: string | null; spoken_feedback: string }>(
@@ -813,7 +862,7 @@ export const smartcareApi = {
     payload: { caregiverId?: number; message?: string; locationLabel?: string; latitude?: number; longitude?: number },
     token: string
   ) =>
-    request<{ alert: SosAlert; notifiedCount: number; disclaimer: string }>(
+    request<{ alert: SosAlert; notifiedCount: number; deliveryStatus: 'NOT_SENT'; disclaimer: string }>(
       '/api/v1/sos/trigger',
       { method: 'POST', body: JSON.stringify(payload) },
       token
@@ -867,11 +916,13 @@ export const smartcareApi = {
   deleteHealthContent: (id: number, token: string) =>
     request<{ deleted: boolean }>(`/api/v1/ai/portal/health-content/${id}`, { method: 'DELETE' }, token),
 
-  listCustomProviders: (coords?: { lat: number; lng: number }) =>
+  listCustomProviders: (coords?: { lat: number; lng: number }, token?: string) =>
     request<HospitalItem[]>(
       coords
         ? `/api/v1/ai/portal/providers?lat=${coords.lat}&lng=${coords.lng}`
-        : '/api/v1/ai/portal/providers'
+        : '/api/v1/ai/portal/providers',
+      {},
+      token
     ),
 
   addCustomProvider: (
