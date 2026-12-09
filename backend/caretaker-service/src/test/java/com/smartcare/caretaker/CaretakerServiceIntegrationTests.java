@@ -20,7 +20,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
-        "spring.jpa.hibernate.ddl-auto=validate",
         "jwt.secret=test-only-jwt-secret-key-with-at-least-32-bytes!"
 })
 @AutoConfigureMockMvc

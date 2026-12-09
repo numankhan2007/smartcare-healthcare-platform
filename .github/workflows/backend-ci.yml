@@ -75,6 +75,8 @@ jobs:
           --health-retries 10
     env:
       TEST_DB_URL: jdbc:postgresql://localhost:5432/smartcare
+      TEST_DDL_AUTO: validate
+      TEST_FLYWAY_ENABLED: "true"
       POSTGRES_USER: postgres
       POSTGRES_DB: smartcare
       PGPASSWORD: postgres-ci-only
