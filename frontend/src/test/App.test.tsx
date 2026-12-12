@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from '../context/AuthContext';
 import { AppRoutes } from '../App';
 import { ErrorBoundary } from '../components/guards/ErrorBoundary';
-import { ApiError, smartcareApi } from '../lib/api';
+import { ApiError, resolveApiUrl, smartcareApi } from '../lib/api';
 
 describe('SmartCare Healthcare Platform UI & Journeys', () => {
   beforeEach(() => {
@@ -647,7 +647,7 @@ describe('SmartCare Healthcare Platform UI & Journeys', () => {
     fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: 'maya@smartcare.health' } });
     fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: 'SmartCare@123' } });
     fireEvent.change(screen.getByLabelText(/confirm password/i), { target: { value: 'Mismatch@123' } });
-    fireEvent.submit(screen.getByRole('button', { name: /create patient account/i }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: /send verification otp/i }).closest('form')!);
 
     expect(screen.getByRole('alert')).toHaveTextContent(/passwords do not match/i);
 
@@ -1153,5 +1153,109 @@ describe('SmartCare Healthcare Platform UI & Journeys', () => {
 
     expect(await screen.findByText('Submitted Neighborhood Clinic')).toBeInTheDocument();
     expect(screen.getByText('Pending Verification')).toBeInTheDocument();
+  });
+
+  it('completes 2-step email OTP registration and 2-step OTP password reset flows', async () => {
+    const baseFetch = globalThis.fetch;
+    const fetchMock = vi.fn().mockImplementation((url: RequestInfo | URL, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes('/api/v1/auth/register/request-otp')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ message: 'OTP sent', expiresInSeconds: 600 }),
+        });
+      }
+      if (u.includes('/api/v1/auth/register')) {
+        const parsed = JSON.parse(String(init?.body || '{}')) as { otpCode?: string; email?: string; fullName?: string };
+        return Promise.resolve({
+          ok: true,
+          status: 201,
+          text: async () =>
+            JSON.stringify({
+              accessToken: 'otp-verified-jwt',
+              tokenType: 'Bearer',
+              expiresIn: 3600,
+              user: { id: 77, fullName: parsed.fullName, email: parsed.email, role: 'PATIENT' },
+            }),
+        });
+      }
+      if (u.includes('/api/v1/ai/portal/onboarding')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ referenceCode: 'REG-770011', requestedRole: 'PATIENT', status: 'ACTIVE' }),
+        });
+      }
+      if (u.includes('/api/v1/auth/password-reset/request-otp')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ message: 'Reset OTP sent', expiresInSeconds: 600 }),
+        });
+      }
+      if (u.includes('/api/v1/auth/password-reset/confirm')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ message: 'Password reset complete' }),
+        });
+      }
+      return baseFetch(url, init);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // 1. Register with OTP verification
+    const regRender = render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/register']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    fireEvent.change(screen.getByLabelText(/full name/i), { target: { value: 'Neha Singh' } });
+    fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: 'neha@example.test' } });
+    fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: 'StrongPass@123' } });
+    fireEvent.change(screen.getByLabelText(/confirm password/i), { target: { value: 'StrongPass@123' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.submit(screen.getByRole('button', { name: /send verification otp/i }).closest('form')!);
+
+    const otpInput = await screen.findByLabelText(/6-digit email verification otp/i);
+    fireEvent.change(otpInput, { target: { value: '482910' } });
+    fireEvent.submit(screen.getByRole('button', { name: /verify email & create account/i }).closest('form')!);
+
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([u, init]) => String(u).includes('/api/v1/auth/register') && !String(u).includes('request-otp') && String(init?.body).includes('482910'))).toBe(true);
+    });
+    regRender.unmount();
+
+    // 2. Forgot password -> OTP -> New password
+    window.localStorage.clear();
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/forgot-password']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    fireEvent.change(screen.getByLabelText(/registered email address/i), { target: { value: 'neha@example.test' } });
+    fireEvent.submit(screen.getByRole('button', { name: /send password reset otp/i }).closest('form')!);
+
+    const resetOtpInput = await screen.findByLabelText(/6-digit reset otp/i);
+    fireEvent.change(resetOtpInput, { target: { value: '654321' } });
+    fireEvent.change(screen.getByLabelText(/^new password/i), { target: { value: 'UpdatedPass@999' } });
+    fireEvent.change(screen.getByLabelText(/confirm new password/i), { target: { value: 'UpdatedPass@999' } });
+    fireEvent.submit(screen.getByRole('button', { name: /verify otp & reset password/i }).closest('form')!);
+
+    expect(await screen.findByText(/password reset complete/i)).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([u, init]) => String(u).includes('/api/v1/auth/password-reset/confirm') && String(init?.body).includes('654321'))).toBe(true);
+  });
+
+  it('resolves uploaded asset URLs safely across local and cross-origin deployments', () => {
+    expect(resolveApiUrl('')).toBe('');
+    expect(resolveApiUrl('https://cdn.example.com/logo.png')).toBe('https://cdn.example.com/logo.png');
+    expect(resolveApiUrl('/api/v1/ai/portal/media/sample.png')).toMatch(/\/api\/v1\/ai\/portal\/media\/sample\.png$/);
   });
 });

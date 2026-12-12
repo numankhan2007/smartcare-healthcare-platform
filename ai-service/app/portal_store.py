@@ -10,9 +10,15 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 _initialized_dbs: set[str] = set()
+_notification_listeners: list[Callable[[str, dict[str, Any]], None]] = []
+
+
+def register_notification_listener(callback: Callable[[str, dict[str, Any]], None]) -> None:
+    if callback not in _notification_listeners:
+        _notification_listeners.append(callback)
 
 DEFAULT_DB_PATH = Path(
     os.getenv(
@@ -1781,7 +1787,7 @@ def create_notification(
             (norm, category.strip().upper() or "SYSTEM", title.strip()[:160], message.strip()[:500], link_to.strip()[:200], now),
         )
         nid = cur.lastrowid
-    return {
+    notif = {
         "id": nid,
         "recipientEmail": norm,
         "category": category.strip().upper() or "SYSTEM",
@@ -1791,6 +1797,12 @@ def create_notification(
         "isRead": False,
         "createdAt": now,
     }
+    for listener in list(_notification_listeners):
+        try:
+            listener(norm, notif)
+        except Exception:
+            pass
+    return notif
 
 
 def list_notifications(

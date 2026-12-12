@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Eye, EyeOff, KeyRound, Lock, ShieldCheck, Stethoscope, UserCircle2, Users } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, KeyRound, Lock, Mail, ShieldCheck, Stethoscope, UserCircle2, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError, smartcareApi } from '../../lib/api';
 import { AlertBanner } from '../../components/ui/UiPrimitives';
@@ -242,44 +242,110 @@ export function RegisterPage({ onAnnounce }: { onAnnounce: (msg: string) => void
   const [adminReason, setAdminReason] = useState('');
 
   const [consent, setConsent] = useState(false);
+  const [otpStep, setOtpStep] = useState<'details' | 'otp'>('details');
+  const [otpCode, setOtpCode] = useState('');
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [resendSeconds, setResendSeconds] = useState(0);
+  const [expiresSeconds, setExpiresSeconds] = useState(0);
+  const [otpInfo, setOtpInfo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [onboardingWarn, setOnboardingWarn] = useState<string | null>(null);
   const [roleSubmittedRef, setRoleSubmittedRef] = useState<string | null>(null);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setOnboardingWarn(null);
+  useEffect(() => {
+    if (resendSeconds <= 0 && expiresSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendSeconds((s) => (s > 0 ? s - 1 : 0));
+      setExpiresSeconds((s) => (s > 0 ? s - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendSeconds, expiresSeconds]);
+
+  function validateDetails(): boolean {
     if (password !== confirmPassword) {
       setError('Passwords do not match.');
-      return;
+      return false;
     }
     const trimmedPhone = phoneNumber.trim();
     if (trimmedPhone && (!/^[+]?[0-9][0-9\s\-()]{5,18}[0-9]$/.test(trimmedPhone) || trimmedPhone.length > 20)) {
       setError('Phone number must be 7–20 digits and start with a digit or +.');
-      return;
+      return false;
     }
     if (accountType === 'CAREGIVER') {
       const ageNum = Number(cgAge);
       if (Number.isNaN(ageNum) || ageNum < 15 || ageNum > 75) {
         setError('Caretaker age must be between 15 and 75 years.');
-        return;
+        return false;
       }
       if (!phoneNumber.trim()) {
         setError('Caretakers must enter a contact phone number for emergency coordination.');
-        return;
+        return false;
       }
     }
     if (accountType === 'DOCTOR' && (!docClinic.trim() || !docLicense.trim())) {
       setError('Doctors must provide hospital/clinic affiliation and medical registration ID.');
-      return;
+      return false;
     }
     if (accountType === 'ADMIN' && (!adminDepartment.trim() || !adminReason.trim())) {
       setError('Administrators must provide department assignment and authorization reason.');
-      return;
+      return false;
     }
     if (!consent) {
       setError('Please acknowledge the Privacy Policy and Terms before creating an account.');
+      return false;
+    }
+    return true;
+  }
+
+  async function handleRequestOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setOtpInfo(null);
+    if (!validateDetails()) return;
+
+    setSendingOtp(true);
+    try {
+      const res = await smartcareApi.requestRegistrationOtp(email.trim());
+      setOtpStep('otp');
+      setOtpCode('');
+      setResendSeconds(30);
+      setExpiresSeconds(res.expiresInSeconds || 600);
+      setOtpInfo(`A 6-digit verification code has been sent to ${email.trim()}.`);
+      onAnnounce('Email verification OTP sent.');
+    } catch (err) {
+      if (err instanceof ApiError && err.fieldErrors) {
+        setError(Object.values(err.fieldErrors)[0] || err.message);
+      } else {
+        setError(err instanceof Error ? err.message : 'Unable to send verification code.');
+      }
+    } finally {
+      setSendingOtp(false);
+    }
+  }
+
+  async function handleResendOtp() {
+    if (resendSeconds > 0 || sendingOtp) return;
+    setError(null);
+    setSendingOtp(true);
+    try {
+      const res = await smartcareApi.requestRegistrationOtp(email.trim());
+      setResendSeconds(30);
+      setExpiresSeconds(res.expiresInSeconds || 600);
+      setOtpInfo(`A fresh 6-digit verification code was sent to ${email.trim()}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to resend verification code.');
+    } finally {
+      setSendingOtp(false);
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setOnboardingWarn(null);
+    if (!validateDetails()) return;
+    if (!/^\d{6}$/.test(otpCode.trim())) {
+      setError('Enter the 6-digit verification code sent to your email.');
       return;
     }
 
@@ -298,6 +364,7 @@ export function RegisterPage({ onAnnounce }: { onAnnounce: (msg: string) => void
         email: email.trim(),
         phoneNumber: phoneNumber.trim() || undefined,
         password,
+        otpCode: otpCode.trim(),
       });
 
       const tok = window.localStorage.getItem('smartcare_access_token');
@@ -370,8 +437,64 @@ export function RegisterPage({ onAnnounce }: { onAnnounce: (msg: string) => void
               </Link>
             </div>
           </div>
-        ) : (
+        ) : otpStep === 'otp' ? (
           <form onSubmit={handleSubmit} className="space-y-5">
+            <AlertBanner tone="info" title="Verify Your Email Address">
+              {otpInfo || `Enter the 6-digit verification code sent to ${email.trim()}.`}
+              {expiresSeconds > 0 && (
+                <span className="block mt-1 font-mono-tabular text-xs">
+                  Code expires in {Math.floor(expiresSeconds / 60)}:{String(expiresSeconds % 60).padStart(2, '0')}
+                </span>
+              )}
+            </AlertBanner>
+
+            <div className="space-y-1.5">
+              <label htmlFor="reg-otp" className="block text-sm font-medium text-[var(--color-navy)]">
+                6-Digit Email Verification OTP <span aria-hidden="true">*</span>
+              </label>
+              <input
+                id="reg-otp"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                required
+                maxLength={6}
+                pattern="\d{6}"
+                placeholder="123456"
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                className="sc-input font-mono-tabular text-lg tracking-[0.25em]"
+              />
+            </div>
+
+            {error && <AlertBanner tone="danger" role="alert">{error}</AlertBanner>}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="submit" disabled={loading || otpCode.length !== 6} className="sc-btn-primary text-sm flex-1">
+                {loading ? 'Verifying & creating account...' : 'Verify Email & Create Account'}
+              </button>
+              <button
+                type="button"
+                onClick={handleResendOtp}
+                disabled={resendSeconds > 0 || sendingOtp}
+                className="sc-btn-secondary text-sm"
+              >
+                {resendSeconds > 0 ? `Resend in ${resendSeconds}s` : sendingOtp ? 'Sending...' : 'Resend OTP'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOtpStep('details');
+                  setError(null);
+                }}
+                className="text-sm text-[var(--color-ink-muted)] hover:text-[var(--color-navy)] underline"
+              >
+                Edit details
+              </button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={handleRequestOtp} className="space-y-5">
             {/* User Type Selector */}
             <fieldset className="space-y-2 border-0 p-0 m-0">
               <legend className="text-sm font-medium text-[var(--color-navy)]">
@@ -568,7 +691,7 @@ export function RegisterPage({ onAnnounce }: { onAnnounce: (msg: string) => void
                     required
                     value={docClinic}
                     onChange={(e) => setDocClinic(e.target.value)}
-                    placeholder="e.g., ClearView Hospital"
+                    placeholder="e.g., City General Hospital"
                     className="sc-input text-sm"
                   />
                 </div>
@@ -678,8 +801,10 @@ export function RegisterPage({ onAnnounce }: { onAnnounce: (msg: string) => void
 
             {error && <AlertBanner tone="danger" role="alert">{error}</AlertBanner>}
 
-            <button type="submit" disabled={loading} className="sc-btn-primary w-full text-sm">
-              {loading ? 'Creating account...' : `Create ${ROLE_CARDS.find((c) => c.role === accountType)?.label ?? ''} Account`}
+            <button type="submit" disabled={sendingOtp} className="sc-btn-primary w-full text-sm">
+              {sendingOtp
+                ? 'Sending Verification OTP...'
+                : `Send Verification OTP for ${ROLE_CARDS.find((c) => c.role === accountType)?.label ?? ''} Account`}
             </button>
           </form>
         )}
@@ -697,32 +822,71 @@ export function RegisterPage({ onAnnounce }: { onAnnounce: (msg: string) => void
 
 export function AccountRecoveryPage({ mode }: { mode: 'forgot' | 'reset' | 'verify' }) {
   const [email, setEmail] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [notes, setNotes] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [step, setStep] = useState<'email' | 'otp' | 'done'>(mode === 'reset' ? 'otp' : 'email');
   const [submitting, setSubmitting] = useState(false);
-  const [referenceCode, setReferenceCode] = useState<string | null>(null);
+  const [resendSeconds, setResendSeconds] = useState(0);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (resendSeconds <= 0) return;
+    const t = window.setInterval(() => setResendSeconds((s) => (s > 0 ? s - 1 : 0)), 1000);
+    return () => window.clearInterval(t);
+  }, [resendSeconds]);
+
   const titleMap = {
-    forgot: 'Account Recovery Support',
-    reset: 'Password Reset Assistance',
-    verify: 'Account Verification Support',
+    forgot: 'Reset Password with Email OTP',
+    reset: 'Enter OTP & New Password',
+    verify: 'Email OTP Verification',
   };
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSendOtp(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setInfoMsg(null);
     setSubmitting(true);
     try {
-      const ticket = await smartcareApi.submitSupportRequest({
-        requestType: mode === 'verify' ? 'ACCOUNT_VERIFICATION' : 'PASSWORD_RECOVERY',
-        email: email.trim(),
-        fullName: fullName.trim(),
-        notes: notes.trim() || `Requested assistance via ${mode} page`,
-      });
-      setReferenceCode(ticket.referenceCode);
+      const res = await smartcareApi.requestPasswordResetOtp(email.trim());
+      setInfoMsg(res.message);
+      setStep('otp');
+      setResendSeconds(30);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to submit support request right now.');
+      setError(err instanceof Error ? err.message : 'Unable to send reset code right now.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleConfirmReset(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (newPassword !== confirmNewPassword) {
+      setError('New passwords do not match.');
+      return;
+    }
+    if (!/^\d{6}$/.test(otpCode.trim())) {
+      setError('Enter the 6-digit verification OTP sent to your email.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await smartcareApi.confirmPasswordReset({
+        email: email.trim(),
+        otpCode: otpCode.trim(),
+        newPassword,
+      });
+      setInfoMsg(res.message);
+      setStep('done');
+    } catch (err) {
+      if (err instanceof ApiError && err.fieldErrors) {
+        setError(Object.values(err.fieldErrors)[0] || err.message);
+      } else {
+        setError(err instanceof Error ? err.message : 'Unable to reset password.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -733,28 +897,138 @@ export function AccountRecoveryPage({ mode }: { mode: 'forgot' | 'reset' | 'veri
       <div className="sc-card p-6 sm:p-8 space-y-5">
         <div className="flex items-center gap-3">
           <div className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
-            <KeyRound className="h-5 w-5" aria-hidden="true" />
+            {mode === 'verify' ? <Mail className="h-5 w-5" aria-hidden="true" /> : <KeyRound className="h-5 w-5" aria-hidden="true" />}
           </div>
           <div>
             <h1 className="text-2xl font-semibold text-[var(--color-navy)] m-0">{titleMap[mode]}</h1>
             <p className="text-sm text-[var(--color-ink-muted)] m-0">
-              Submit your account email to create a tracked assistance request with SmartCare Support.
+              {mode === 'verify'
+                ? 'SmartCare verifies every new email address with a 6-digit OTP during account registration.'
+                : 'Verify your registered email using a 6-digit OTP before setting a new password.'}
             </p>
           </div>
         </div>
 
-        {referenceCode ? (
+        {mode === 'verify' ? (
           <div className="space-y-4">
-            <AlertBanner tone="success" title="Support Request Created">
-              Your reference code is <strong className="font-mono-tabular">{referenceCode}</strong>. A support administrator can verify your account and reset access safely.
+            <AlertBanner tone="info" title="OTP Verification Required at Registration">
+              New accounts verify their email address with a 6-digit OTP during sign-up before credentials become active.
             </AlertBanner>
-            <div className="inline-flex items-center gap-2 text-sm text-[var(--color-success)]">
-              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-              <span>Request saved under {email}</span>
+            <div className="flex flex-wrap gap-3">
+              <Link to="/register" className="sc-btn-primary text-sm">
+                Create Account with Email OTP
+              </Link>
+              <Link to="/login" className="sc-btn-secondary text-sm">
+                Sign In
+              </Link>
             </div>
           </div>
+        ) : step === 'done' ? (
+          <div className="space-y-4">
+            <AlertBanner tone="success" title="Password Updated">
+              {infoMsg || 'Your password has been reset cleanly. You can now sign in with your new password.'}
+            </AlertBanner>
+            <Link to="/login" className="sc-btn-primary inline-flex items-center gap-2 text-sm">
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+              Continue to Sign In
+            </Link>
+          </div>
+        ) : step === 'otp' ? (
+          <form onSubmit={handleConfirmReset} className="space-y-4">
+            {infoMsg && <AlertBanner tone="info">{infoMsg}</AlertBanner>}
+
+            <div className="space-y-1">
+              <label htmlFor="reset-email" className="block text-sm font-medium text-[var(--color-navy)]">
+                Registered Email Address <span aria-hidden="true">*</span>
+              </label>
+              <input
+                id="reset-email"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="sc-input"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="reset-otp" className="block text-sm font-medium text-[var(--color-navy)]">
+                6-Digit Reset OTP <span aria-hidden="true">*</span>
+              </label>
+              <input
+                id="reset-otp"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                required
+                maxLength={6}
+                pattern="\d{6}"
+                placeholder="123456"
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                className="sc-input font-mono-tabular text-lg tracking-[0.25em]"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="reset-new-pwd" className="block text-sm font-medium text-[var(--color-navy)]">
+                New Password (min 8 chars) <span aria-hidden="true">*</span>
+              </label>
+              <div className="relative">
+                <input
+                  id="reset-new-pwd"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="sc-input pr-11"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((s) => !s)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-[var(--color-ink-muted)]"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="reset-confirm-pwd" className="block text-sm font-medium text-[var(--color-navy)]">
+                Confirm New Password <span aria-hidden="true">*</span>
+              </label>
+              <input
+                id="reset-confirm-pwd"
+                type={showPassword ? 'text' : 'password'}
+                required
+                minLength={8}
+                value={confirmNewPassword}
+                onChange={(e) => setConfirmNewPassword(e.target.value)}
+                className="sc-input"
+              />
+            </div>
+
+            {error && <AlertBanner tone="danger" role="alert">{error}</AlertBanner>}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="submit" disabled={submitting} className="sc-btn-primary flex-1 text-sm">
+                {submitting ? 'Verifying & Resetting...' : 'Verify OTP & Reset Password'}
+              </button>
+              <button
+                type="button"
+                disabled={submitting || resendSeconds > 0 || !email.trim()}
+                onClick={handleSendOtp}
+                className="sc-btn-secondary text-sm"
+              >
+                {resendSeconds > 0 ? `Resend (${resendSeconds}s)` : 'Resend OTP'}
+              </button>
+            </div>
+          </form>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSendOtp} className="space-y-4">
             <div className="space-y-1">
               <label htmlFor="rec-email" className="block text-sm font-medium text-[var(--color-navy)]">
                 Registered Email Address <span aria-hidden="true">*</span>
@@ -770,31 +1044,21 @@ export function AccountRecoveryPage({ mode }: { mode: 'forgot' | 'reset' | 'veri
               />
             </div>
 
-            <div className="space-y-1">
-              <label htmlFor="rec-name" className="block text-sm font-medium text-[var(--color-navy)]">
-                Full Name (optional)
-              </label>
-              <input id="rec-name" value={fullName} onChange={(e) => setFullName(e.target.value)} className="sc-input" />
-            </div>
-
-            <div className="space-y-1">
-              <label htmlFor="rec-notes" className="block text-sm font-medium text-[var(--color-navy)]">
-                Additional Details (optional)
-              </label>
-              <textarea
-                id="rec-notes"
-                rows={2}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Describe any sign-in problem..."
-                className="sc-input"
-              />
-            </div>
-
             {error && <AlertBanner tone="danger" role="alert">{error}</AlertBanner>}
 
             <button type="submit" disabled={submitting} className="sc-btn-primary w-full text-sm">
-              {submitting ? 'Submitting Request...' : 'Submit Recovery Request'}
+              {submitting ? 'Sending Reset OTP...' : 'Send Password Reset OTP'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setStep('otp');
+              }}
+              className="text-xs font-medium text-[var(--color-primary)] hover:underline"
+            >
+              Already have a 6-digit OTP? Enter code directly
             </button>
           </form>
         )}

@@ -8,6 +8,7 @@ interface NotificationContextValue {
   notifications: NotificationItem[];
   unreadCount: number;
   loading: boolean;
+  realtimeConnected: boolean;
   browserSupported: boolean;
   browserPermission: NotificationPermission | 'unsupported';
   browserAlertsEnabled: boolean;
@@ -30,6 +31,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [realtimeConnected, setRealtimeConnected] = useState(false);
   const [browserPermission, setBrowserPermission] = useState<NotificationPermission | 'unsupported'>(() =>
     isBrowserNotificationSupported() ? window.Notification.permission : 'unsupported'
   );
@@ -100,12 +102,122 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
 
   useEffect(() => {
     const isTestMode = typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test';
+    if (!token || !user || isTestMode) {
+      setRealtimeConnected(false);
+      return;
+    }
+
+    let cancelled = false;
+    let activeController: AbortController | null = null;
+    let reconnectTimer: number | null = null;
+    let backoffMs = 2_000;
+
+    const handleSseBlock = (rawBlock: string) => {
+      let eventName = 'message';
+      const dataLines: string[] = [];
+      for (const line of rawBlock.split(/\r?\n/)) {
+        if (!line || line.startsWith(':')) continue;
+        if (line.startsWith('event:')) {
+          eventName = line.slice(6).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).trim());
+        }
+      }
+      if (dataLines.length === 0) return;
+      try {
+        const parsed = JSON.parse(dataLines.join('\n')) as Record<string, unknown>;
+        if (eventName === 'notification' && typeof parsed.id === 'number') {
+          const item = parsed as unknown as NotificationItem;
+          setNotifications((prev) => {
+            if (prev.some((n) => n.id === item.id)) return prev;
+            return [item, ...prev].slice(0, 40);
+          });
+          if (!item.isRead && !knownIdsRef.current.has(item.id)) {
+            setUnreadCount((c) => c + 1);
+            if (
+              browserAlertsEnabled &&
+              isBrowserNotificationSupported() &&
+              window.Notification.permission === 'granted'
+            ) {
+              triggerDesktopAlert(`SmartCare: ${item.title}`, item.message, `sc-notif-${item.id}`);
+            }
+          }
+          knownIdsRef.current.add(item.id);
+        }
+        window.dispatchEvent(new CustomEvent('smartcare:realtime', { detail: { type: eventName, payload: parsed } }));
+      } catch {
+        // Ignore malformed SSE JSON payload
+      }
+    };
+
+    const connectStream = async () => {
+      if (cancelled) return;
+      activeController = new AbortController();
+      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+      try {
+        const res = await fetch(`${apiBase}/api/v1/ai/portal/stream`, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'text/event-stream',
+          },
+          signal: activeController.signal,
+        });
+        if (!res.ok || !res.body) {
+          throw new Error(`Stream HTTP ${res.status}`);
+        }
+        if (cancelled) return;
+        setRealtimeConnected(true);
+        backoffMs = 2_000;
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+        while (!cancelled) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let sepIdx: number;
+          while ((sepIdx = buffer.search(/\r?\n\r?\n/)) !== -1) {
+            const block = buffer.slice(0, sepIdx);
+            const sepLen = buffer.slice(sepIdx).startsWith('\r\n\r\n') ? 4 : 2;
+            buffer = buffer.slice(sepIdx + sepLen);
+            if (block.trim()) {
+              handleSseBlock(block);
+            }
+          }
+        }
+      } catch {
+        // Stream disconnected or aborted; reconnect cleanly below
+      } finally {
+        if (!cancelled) {
+          setRealtimeConnected(false);
+          const delay = backoffMs;
+          backoffMs = Math.min(20_000, Math.round(backoffMs * 1.5));
+          reconnectTimer = window.setTimeout(connectStream, delay);
+        }
+      }
+    };
+
+    void connectStream();
+    return () => {
+      cancelled = true;
+      setRealtimeConnected(false);
+      activeController?.abort();
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+    };
+  }, [browserAlertsEnabled, token, triggerDesktopAlert, user]);
+
+  useEffect(() => {
+    const isTestMode = typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test';
     if (!token || !user || isTestMode) return;
     const timer = window.setInterval(() => {
-      refreshNotifications();
-    }, 15_000);
+      if (!realtimeConnected) {
+        refreshNotifications();
+      }
+    }, 30_000);
     return () => window.clearInterval(timer);
-  }, [token, user, refreshNotifications]);
+  }, [realtimeConnected, token, user, refreshNotifications]);
 
   const markRead = useCallback(
     async (id: number) => {
@@ -179,6 +291,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       notifications,
       unreadCount,
       loading,
+      realtimeConnected,
       browserSupported: isBrowserNotificationSupported(),
       browserPermission,
       browserAlertsEnabled,
@@ -193,6 +306,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       notifications,
       unreadCount,
       loading,
+      realtimeConnected,
       browserPermission,
       browserAlertsEnabled,
       refreshNotifications,

@@ -13,7 +13,7 @@ import {
   Star,
   Video,
 } from 'lucide-react';
-import { DoctorItem, GeocodedPlace, HospitalItem, NearbyDoctorItem, smartcareApi } from '../../lib/api';
+import { DoctorItem, GeocodedPlace, HospitalItem, NearbyDoctorItem, resolveApiUrl, smartcareApi } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { DoctorPortraitBadge, FacilityCardGraphic } from '../../components/Illustrations';
 import { OpenStreetMapView } from '../../components/OpenStreetMapView';
@@ -682,7 +682,7 @@ export function FindCarePage() {
                     {h.imageUrl && !brokenImages[`h-${h.id}`] ? (
                       <div className="relative h-36 w-full overflow-hidden bg-slate-100">
                         <img
-                          src={h.imageUrl}
+                          src={resolveApiUrl(h.imageUrl)}
                           alt={`${h.name} photograph`}
                           loading="lazy"
                           onError={() => setBrokenImages((prev) => ({ ...prev, [`h-${h.id}`]: true }))}
@@ -813,7 +813,7 @@ export function FindCarePage() {
                 <div className="flex items-start gap-4">
                   {pd.imageUrl && !brokenImages[`d-${pd.doctorEmail}`] ? (
                     <img
-                      src={pd.imageUrl}
+                      src={resolveApiUrl(pd.imageUrl)}
                       alt={`${pd.fullName} profile photo`}
                       loading="lazy"
                       onError={() => setBrokenImages((prev) => ({ ...prev, [`d-${pd.doctorEmail}`]: true }))}

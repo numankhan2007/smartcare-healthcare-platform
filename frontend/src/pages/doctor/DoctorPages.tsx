@@ -18,6 +18,7 @@ import {
   DoctorConsultationItem,
   DoctorPracticeProfile,
   DoctorScheduleSlot,
+  resolveApiUrl,
   smartcareApi,
 } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
@@ -77,21 +78,36 @@ export function DoctorDashboardPage() {
       setLoading(false);
       return;
     }
-    setError(null);
-    Promise.allSettled([
-      smartcareApi.getDoctorProfile(token),
-      smartcareApi.listDoctorConsultations(token),
-      smartcareApi.listDoctorSlots(token),
-    ])
-      .then(([pRes, cRes, sRes]) => {
-        if (pRes.status === 'fulfilled') setProfile(pRes.value);
-        if (cRes.status === 'fulfilled') setConsultations(cRes.value);
-        if (sRes.status === 'fulfilled') setSlots(sRes.value);
-        if (pRes.status === 'rejected' || cRes.status === 'rejected' || sRes.status === 'rejected') {
-          setError('Unable to load all clinician workspace metrics right now.');
-        }
-      })
-      .finally(() => setLoading(false));
+    let active = true;
+    const loadWorkspace = (showSpinner: boolean) => {
+      if (showSpinner) setLoading(true);
+      setError(null);
+      Promise.allSettled([
+        smartcareApi.getDoctorProfile(token),
+        smartcareApi.listDoctorConsultations(token),
+        smartcareApi.listDoctorSlots(token),
+      ])
+        .then(([pRes, cRes, sRes]) => {
+          if (!active) return;
+          if (pRes.status === 'fulfilled') setProfile(pRes.value);
+          if (cRes.status === 'fulfilled') setConsultations(cRes.value);
+          if (sRes.status === 'fulfilled') setSlots(sRes.value);
+          if (pRes.status === 'rejected' || cRes.status === 'rejected' || sRes.status === 'rejected') {
+            setError('Unable to load all clinician workspace metrics right now.');
+          }
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    };
+
+    loadWorkspace(true);
+    const onRealtime = () => loadWorkspace(false);
+    window.addEventListener('smartcare:realtime', onRealtime);
+    return () => {
+      active = false;
+      window.removeEventListener('smartcare:realtime', onRealtime);
+    };
   }, [token]);
 
   async function handleQuickBrief(item: DoctorConsultationItem) {
@@ -734,7 +750,7 @@ export function DoctorSchedulePage({ onAnnounce }: { onAnnounce: (msg: string) =
                 required
                 value={facilityName}
                 onChange={(e) => setFacilityName(e.target.value)}
-                placeholder="e.g., ClearView OPD / Telehealth"
+                placeholder="Hospital OPD or Telehealth clinic"
                 className="sc-input text-sm"
               />
             </div>
@@ -1073,7 +1089,7 @@ export function DoctorProfilePage({ onAnnounce }: { onAnnounce: (msg: string) =>
             <div className="flex flex-wrap items-center gap-3">
               {form.imageUrl && (
                 <img
-                  src={form.imageUrl}
+                  src={resolveApiUrl(form.imageUrl)}
                   alt="Doctor practice preview"
                   className="h-14 w-14 rounded-full border border-[var(--color-border)] object-cover bg-white"
                 />

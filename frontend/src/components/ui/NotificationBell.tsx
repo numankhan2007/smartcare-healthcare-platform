@@ -31,6 +31,7 @@ export function NotificationBell() {
   const {
     notifications,
     unreadCount,
+    realtimeConnected,
     browserSupported,
     browserPermission,
     markRead,
@@ -96,9 +97,17 @@ export function NotificationBell() {
       >
         <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-[var(--color-border)] bg-white px-4 py-3">
           <div>
-            <h2 id="notifications-heading" className="text-sm font-semibold text-[var(--color-navy)]">
-              Notifications {unreadCount > 0 ? `(${unreadCount})` : ''}
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 id="notifications-heading" className="text-sm font-semibold text-[var(--color-navy)]">
+                Notifications {unreadCount > 0 ? `(${unreadCount})` : ''}
+              </h2>
+              {realtimeConnected && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                  Live
+                </span>
+              )}
+            </div>
             <p className="text-[11px] text-[var(--color-ink-muted)]">Real-time consultations, invites, and safety alerts</p>
           </div>
           {unreadCount > 0 && (

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Building2, CheckCircle2, MapPin, Send, Stethoscope } from 'lucide-react';
-import { NearbyDoctorItem, smartcareApi, SymptomAnalysisResponse, SymptomHistoryItem } from '../../lib/api';
+import { NearbyDoctorItem, resolveApiUrl, smartcareApi, SymptomAnalysisResponse, SymptomHistoryItem } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { AlertBanner, ClinicalDisclaimer, EmergencyBanner, EmptyState, StatusBadge } from '../../components/ui/UiPrimitives';
@@ -304,7 +304,7 @@ export function AssessmentResultPage() {
               <div className="flex items-center gap-3 text-xs text-[var(--color-ink-muted)]">
                 {targetDoctor.imageUrl && (
                   <img
-                    src={targetDoctor.imageUrl}
+                    src={resolveApiUrl(targetDoctor.imageUrl)}
                     alt={`${targetDoctor.fullName} portrait`}
                     className="h-9 w-9 rounded-full border border-[var(--color-border)] object-cover"
                   />

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
+import re
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import asdict
@@ -16,9 +18,17 @@ import httpx
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from app.email_client import (
+    is_smtp_configured,
+    send_caretaker_invitation_email_async,
+    send_doctor_consultation_email_async,
+    send_email_async,
+    send_sos_alert_email_async,
+    send_support_confirmation_email_async,
+)
 from app.gemini_client import enrich_with_gemini
 from app.ml_triage import MEDICAL_DISCLAIMER, classifier
 from app.osm_client import fetch_nearby_osm_hospitals, geocode_location, geolocate_ip, resolve_osm_facility_images, reverse_geocode
@@ -53,6 +63,7 @@ from app.portal_store import (
     mark_all_notifications_read,
     mark_notification_read,
     record_ai_telemetry,
+    register_notification_listener,
     resolve_support_request,
     respond_to_invitation,
     save_health_article,
@@ -64,12 +75,24 @@ from app.portal_store import (
     upsert_doctor_profile,
     upsert_patient_snapshot,
 )
+from app.realtime import broker, format_sse
 from app.report_analyzer import analyze_report_text, extract_text_from_upload
 from app.voice_router import parse_voice_command_smart
 
-USER_SERVICE_URL = os.getenv("USER_SERVICE_URL", "http://localhost:8081").rstrip("/")
-HOSPITAL_SERVICE_URL = os.getenv("HOSPITAL_SERVICE_URL", "http://localhost:8083").rstrip("/")
-CARETAKER_SERVICE_URL = os.getenv("CARETAKER_SERVICE_URL", "http://localhost:8084").rstrip("/")
+def _normalize_service_url(raw: str, fallback: str) -> str:
+    value = (raw or "").strip().rstrip("/")
+    if not value:
+        return fallback
+    if value.startswith(("http://", "https://")):
+        return value
+    if ":" in value or value.endswith(".internal") or value.lower() == "localhost":
+        return f"http://{value}"
+    return f"https://{value}"
+
+
+USER_SERVICE_URL = _normalize_service_url(os.getenv("USER_SERVICE_URL", ""), "http://localhost:8081")
+HOSPITAL_SERVICE_URL = _normalize_service_url(os.getenv("HOSPITAL_SERVICE_URL", ""), "http://localhost:8083")
+CARETAKER_SERVICE_URL = _normalize_service_url(os.getenv("CARETAKER_SERVICE_URL", ""), "http://localhost:8084")
 UPLOAD_DIR = Path(os.getenv("SMARTCARE_UPLOAD_DIR", str(Path(__file__).resolve().parents[1] / "data" / "uploads")))
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
@@ -132,6 +155,7 @@ def _validate_report_upload(filename: str, content_type: str | None, raw_bytes: 
 @asynccontextmanager
 async def _lifespan(_: FastAPI):
     init_portal_db()
+    register_notification_listener(lambda email, item: broker.publish(email, "notification", item))
     yield
 
 
@@ -142,11 +166,14 @@ app = FastAPI(
     lifespan=_lifespan,
 )
 
-origins = [
+raw_origins = [
     origin.strip()
     for origin in os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:3000").split(",")
     if origin.strip()
 ]
+origins = [origin for origin in raw_origins if "*" not in origin]
+wildcard_patterns = [re.escape(origin).replace(r"\*", r"[^/]+") for origin in raw_origins if "*" in origin]
+origin_regex = f"^(?:{'|'.join(wildcard_patterns)})$" if wildcard_patterns else None
 
 api_logger = logging.getLogger("smartcare.api")
 
@@ -252,6 +279,7 @@ def health() -> dict[str, Any]:
         "status": "UP",
         "service": "ai-service",
         "gemini_configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+        "smtp_configured": is_smtp_configured(),
         "ml_benchmark": classifier.evaluate_leave_one_out(),
     }
 
@@ -650,6 +678,7 @@ app.add_middleware(ReportAuthMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
+    allow_origin_regex=origin_regex,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -783,7 +812,7 @@ async def post_portal_invitation(
     if role != "PATIENT":
         raise HTTPException(status_code=403, detail="Only patient accounts can invite caretakers.")
     try:
-        return create_caretaker_invitation(
+        created = create_caretaker_invitation(
             patient_email=str(user["email"]),
             patient_name=str(user.get("fullName") or user["email"]),
             caretaker_email=payload.caretakerEmail,
@@ -797,6 +826,13 @@ async def post_portal_invitation(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    email_status = await send_caretaker_invitation_email_async(
+        to_email=payload.caretakerEmail,
+        caretaker_name=payload.caretakerName,
+        patient_name=str(user.get("fullName") or user["email"]),
+        relationship=payload.relationship,
+    )
+    return {**created, "emailStatus": email_status}
 
 
 @app.put("/api/v1/ai/portal/invitations/{inv_id}")
@@ -913,15 +949,29 @@ async def read_patient_snapshot(authorization: str | None = Header(default=None)
 async def sync_patient_snapshot(
     payload: PatientSnapshotRequest,
     authorization: str | None = Header(default=None),
-) -> dict[str, bool]:
+) -> dict[str, Any]:
     user = await _resolve_authenticated_user(authorization)
     role = str(user.get("role", "")).upper()
     if role not in {"PATIENT", "ADMIN"}:
         raise HTTPException(status_code=403, detail="Only patient or administrator accounts can update patient snapshots.")
+    patient_email = str(user["email"])
+    patient_name = str(user.get("fullName") or patient_email)
+    previous_snapshot = get_patient_snapshot(patient_email, patient_name)
+    prev_sos_keys = {
+        str(s.get("id") or s.get("triggeredAt") or "")
+        for s in (previous_snapshot.get("activeSos") or [])
+        if str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+    }
+    new_active_sos = [
+        s
+        for s in (payload.activeSos or [])
+        if str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+        and str(s.get("id") or s.get("triggeredAt") or "") not in prev_sos_keys
+    ]
     resolved_phone = payload.patientPhone if payload.patientPhone is not None else (user.get("phoneNumber") or None)
     upsert_patient_snapshot(
-        patient_email=str(user["email"]),
-        patient_name=str(user.get("fullName") or user["email"]),
+        patient_email=patient_email,
+        patient_name=patient_name,
         blood_group=payload.bloodGroup,
         allergies=payload.allergies,
         emergency_notes=payload.emergencyNotes,
@@ -932,7 +982,40 @@ async def sync_patient_snapshot(
         gender=payload.gender,
         chronic_conditions=payload.chronicConditions,
     )
-    return {"synced": True}
+    email_summary: dict[str, Any] = {"attempted": 0, "sent": 0, "status": "NO_NEW_SOS"}
+    if new_active_sos:
+        if not is_smtp_configured():
+            email_summary = {"attempted": 0, "sent": 0, "status": "NOT_CONFIGURED"}
+        else:
+            latest_sos = new_active_sos[0]
+            invitations = list_invitations_for_user(patient_email, "PATIENT")
+            targets = [
+                inv
+                for inv in invitations
+                if str(inv.get("status", "")).upper() == "ACCEPTED"
+                and "SOS_ALERTS" in (inv.get("permissions") or [])
+                and inv.get("caretakerEmail")
+            ]
+            if not targets:
+                email_summary = {"attempted": 0, "sent": 0, "status": "NO_CONSENTED_RECIPIENTS"}
+            else:
+                sent_count = 0
+                failed_count = 0
+                for target in targets:
+                    res = await send_sos_alert_email_async(
+                        to_email=str(target["caretakerEmail"]),
+                        caretaker_name=str(target.get("caretakerName") or "Caregiver"),
+                        patient_name=patient_name,
+                        location_label=str(latest_sos.get("locationLabel") or "").strip() or None,
+                        triggered_at=str(latest_sos.get("triggeredAt") or "").strip() or None,
+                    )
+                    if res.get("status") == "SENT":
+                        sent_count += 1
+                    else:
+                        failed_count += 1
+                overall = "SENT" if sent_count > 0 else "FAILED"
+                email_summary = {"attempted": len(targets), "sent": sent_count, "failed": failed_count, "status": overall}
+    return {"synced": True, "sosEmailNotifications": email_summary}
 
 
 @app.get("/api/v1/ai/portal/preferences")
@@ -951,13 +1034,20 @@ async def update_user_preferences(
 
 
 @app.post("/api/v1/ai/portal/support-requests")
-def submit_support_request(payload: SupportRequestPayload) -> dict[str, Any]:
-    return create_support_request(
+async def submit_support_request(payload: SupportRequestPayload) -> dict[str, Any]:
+    created = create_support_request(
         request_type=payload.requestType,
         email=payload.email,
         full_name=payload.fullName,
         notes=payload.notes,
     )
+    email_status = await send_support_confirmation_email_async(
+        to_email=payload.email,
+        full_name=payload.fullName or "SmartCare User",
+        reference_code=str(created.get("referenceCode") or "SC-SUPPORT"),
+        request_type=payload.requestType,
+    )
+    return {**created, "emailStatus": email_status}
 
 
 @app.get("/api/v1/ai/portal/support-requests")
@@ -1161,7 +1251,17 @@ async def add_doctor_consultation(
     safe_payload = payload.model_dump()
     safe_payload["patientEmail"] = str(user["email"])
     safe_payload["patientName"] = str(user.get("fullName") or "Patient")
-    return create_doctor_consultation(safe_payload)
+    created = create_doctor_consultation(safe_payload)
+    doctor_email = str(created.get("doctorEmail") or "").strip().lower()
+    if doctor_email and doctor_email != "triage-queue@smartcare.health":
+        email_status = await send_doctor_consultation_email_async(
+            to_email=doctor_email,
+            doctor_name=str(created.get("doctorName") or "Clinician"),
+            specialty=str(created.get("targetSpecialty") or "General Medicine"),
+            reference_code=str(created.get("referenceCode") or f"CON-{created.get('id', '')}"),
+        )
+        created = {**created, "emailStatus": email_status}
+    return created
 
 
 @app.put("/api/v1/ai/portal/doctor/consultations/{consult_id}")
@@ -1456,6 +1556,42 @@ async def get_nearby_doctors(
     return combined[:20]
 
 
+@app.get("/api/v1/ai/portal/stream")
+async def stream_portal_events(
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> StreamingResponse:
+    user = await _resolve_authenticated_user(authorization)
+    user_email = str(user["email"])
+    queue = broker.subscribe(user_email)
+
+    async def event_stream():
+        try:
+            yield format_sse("connected", {"status": "connected"})
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=20.0)
+                    yield format_sse(str(event.get("type") or "message"), event.get("payload") or {})
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+        except asyncio.CancelledError:
+            pass
+        finally:
+            broker.unsubscribe(user_email, queue)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @app.get("/api/v1/ai/portal/notifications")
 async def read_user_notifications(
     unreadOnly: bool = False,
@@ -1476,6 +1612,25 @@ async def mark_single_notification_read(
     if not updated:
         raise HTTPException(status_code=404, detail="Notification not found.")
     return updated
+
+
+class TestEmailRequest(BaseModel):
+    recipient: str | None = Field(default=None, max_length=254)
+
+
+@app.post("/api/v1/ai/portal/email/test")
+async def send_admin_test_email(
+    payload: TestEmailRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    user = await _resolve_authenticated_user(authorization)
+    _require_admin(user)
+    target = (payload.recipient or str(user["email"])).strip()
+    return await send_email_async(
+        to_email=target,
+        subject="SmartCare SMTP Verification Test",
+        text_body="This is a verification email from SmartCare AI Notification Service.",
+    )
 
 
 @app.post("/api/v1/ai/portal/notifications/read-all")

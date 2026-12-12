@@ -457,6 +457,18 @@ export interface SymptomHistoryItem {
 }
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+const DEFAULT_TIMEOUT_MS = Number(import.meta.env.VITE_API_TIMEOUT_MS) || 45_000;
+
+/**
+ * Resolves relative `/api/...` asset URLs against `VITE_API_BASE_URL` for cross-origin hosts (e.g. Vercel -> Render).
+ */
+export function resolveApiUrl(pathOrUrl?: string | null): string {
+  if (!pathOrUrl) return '';
+  if (pathOrUrl.startsWith('/api/') && API_BASE) {
+    return `${API_BASE}${pathOrUrl}`;
+  }
+  return pathOrUrl;
+}
 
 export type RequestOptions = RequestInit & {
   timeoutMs?: number;
@@ -521,7 +533,7 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestOptions = {}, token?: string | null): Promise<T> {
-  const { timeoutMs = 15_000, retries, skipAuthHandler = false, signal: externalSignal, ...fetchInit } = init;
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, retries, skipAuthHandler = false, signal: externalSignal, ...fetchInit } = init;
   const method = (fetchInit.method || 'GET').toUpperCase();
   const isTestMode = typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test';
   const maxAttempts = 1 + (retries ?? (method === 'GET' && !isTestMode ? 1 : 0));
@@ -534,7 +546,7 @@ async function request<T>(path: string, init: RequestOptions = {}, token?: strin
     if (!headers.has('Accept')) {
       headers.set('Accept', 'application/json');
     }
-    if (!API_BASE && !headers.has('X-Request-Id')) {
+    if (!headers.has('X-Request-Id')) {
       headers.set('X-Request-Id', buildRequestId());
     }
     if (token) {
@@ -670,8 +682,26 @@ export const smartcareApi = {
       body: JSON.stringify({ email, password }),
     }),
 
-  register: (payload: { fullName: string; email: string; phoneNumber?: string; password: string }) =>
+  requestRegistrationOtp: (email: string) =>
+    request<{ message: string; expiresInSeconds: number }>('/api/v1/auth/register/request-otp', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+
+  register: (payload: { fullName: string; email: string; phoneNumber?: string; password: string; otpCode: string }) =>
     request<LoginResponse>('/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  requestPasswordResetOtp: (email: string) =>
+    request<{ message: string; expiresInSeconds: number }>('/api/v1/auth/password-reset/request-otp', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+
+  confirmPasswordReset: (payload: { email: string; otpCode: string; newPassword: string }) =>
+    request<{ message: string }>('/api/v1/auth/password-reset/confirm', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -996,7 +1026,11 @@ export const smartcareApi = {
     },
     token: string
   ) =>
-    request<{ synced: boolean }>('/api/v1/ai/portal/patient-snapshot', { method: 'POST', body: JSON.stringify(payload) }, token),
+    request<{ synced: boolean; sosEmailNotifications?: { attempted: number; sent: number; failed?: number; status: string } }>(
+      '/api/v1/ai/portal/patient-snapshot',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    ),
 
   getPreferences: (token: string) => request<UserPreferences>('/api/v1/ai/portal/preferences', {}, token),
 

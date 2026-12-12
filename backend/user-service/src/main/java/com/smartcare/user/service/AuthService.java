@@ -3,12 +3,17 @@ package com.smartcare.user.service;
 import com.smartcare.user.dto.ChangePasswordRequest;
 import com.smartcare.user.dto.LoginRequest;
 import com.smartcare.user.dto.LoginResponse;
+import com.smartcare.user.dto.OtpEmailRequest;
+import com.smartcare.user.dto.PasswordResetConfirmRequest;
 import com.smartcare.user.dto.SupabaseExchangeRequest;
-import com.smartcare.user.dto.UserRegistrationRequest;
+import com.smartcare.user.dto.VerifiedRegistrationRequest;
+import com.smartcare.user.entity.OtpPurpose;
 import com.smartcare.user.entity.Role;
 import com.smartcare.user.entity.User;
 import com.smartcare.user.exception.DuplicateEmailException;
+import com.smartcare.user.exception.EmailDeliveryException;
 import com.smartcare.user.exception.InvalidCredentialsException;
+import com.smartcare.user.exception.OtpVerificationException;
 import com.smartcare.user.exception.UserNotFoundException;
 import com.smartcare.user.repository.UserRepository;
 import com.smartcare.user.security.JwtService;
@@ -37,6 +42,7 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final EmailOtpService emailOtpService;
     private final String supabaseJwtSecret;
     private final String supabaseUrl;
     private final String supabaseJwtAudience;
@@ -45,6 +51,7 @@ public class AuthService {
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
+            EmailOtpService emailOtpService,
             @Value("${supabase.jwt-secret:}") String supabaseJwtSecret,
             @Value("${supabase.url:}") String supabaseUrl,
             @Value("${supabase.jwt-audience:authenticated}") String supabaseJwtAudience
@@ -52,6 +59,7 @@ public class AuthService {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.emailOtpService = emailOtpService;
         this.supabaseJwtSecret = supabaseJwtSecret != null ? supabaseJwtSecret.trim() : "";
         this.supabaseUrl = supabaseUrl != null ? supabaseUrl.trim().replaceAll("/+$", "") : "";
         this.supabaseJwtAudience = supabaseJwtAudience != null ? supabaseJwtAudience.trim() : "";
@@ -75,16 +83,47 @@ public class AuthService {
     }
 
     @Transactional
-    public LoginResponse register(UserRegistrationRequest request) {
+    public void requestRegistrationOtp(OtpEmailRequest request) {
         String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
         if (userRepository.existsByEmail(normalizedEmail)) {
             throw new DuplicateEmailException(normalizedEmail);
         }
+        emailOtpService.issueOtp(normalizedEmail, OtpPurpose.REGISTER);
+    }
+
+    @Transactional(noRollbackFor = OtpVerificationException.class)
+    public LoginResponse register(VerifiedRegistrationRequest request) {
+        String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
+        if (userRepository.existsByEmail(normalizedEmail)) {
+            throw new DuplicateEmailException(normalizedEmail);
+        }
+        emailOtpService.verifyAndConsumeOtp(normalizedEmail, OtpPurpose.REGISTER, request.otpCode());
         String passwordHash = passwordEncoder.encode(request.password());
         User user = request.toEntity(normalizedEmail, passwordHash);
         user.setRole(Role.PATIENT);
         User saved = userRepository.save(user);
         return issueLoginResponse(saved);
+    }
+
+    @Transactional
+    public void requestPasswordResetOtp(OtpEmailRequest request) {
+        if (!emailOtpService.isMailConfigured()) {
+            throw new EmailDeliveryException("Email OTP delivery is unavailable: SMTP credentials are not configured.");
+        }
+        String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
+        if (userRepository.existsByEmail(normalizedEmail)) {
+            emailOtpService.issueOtp(normalizedEmail, OtpPurpose.PASSWORD_RESET);
+        }
+    }
+
+    @Transactional(noRollbackFor = OtpVerificationException.class)
+    public void confirmPasswordReset(PasswordResetConfirmRequest request) {
+        String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
+        emailOtpService.verifyAndConsumeOtp(normalizedEmail, OtpPurpose.PASSWORD_RESET, request.otpCode());
+        User user = userRepository.findByEmail(normalizedEmail)
+                .orElseThrow(() -> new OtpVerificationException("Account could not be located for password reset."));
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        userRepository.save(user);
     }
 
     @Transactional

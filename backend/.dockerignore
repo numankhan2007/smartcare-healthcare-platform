@@ -1,0 +1,8 @@
+**/target/
+.m2repo/
+*.jar
+*.war
+*.log
+.idea/
+.vscode/
+.DS_Store

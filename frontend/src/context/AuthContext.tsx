@@ -8,7 +8,7 @@ interface AuthContextValue {
   sessionNotice: string | null;
   clearSessionNotice: () => void;
   login: (email: string, password: string) => Promise<void>;
-  register: (payload: { fullName: string; email: string; phoneNumber?: string; password: string }) => Promise<void>;
+  register: (payload: { fullName: string; email: string; phoneNumber?: string; password: string; otpCode: string }) => Promise<void>;
   logout: () => void;
   setSession: (token: string, user: UserSummary) => void;
 }
@@ -159,7 +159,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const register = useCallback(
-    async (payload: { fullName: string; email: string; phoneNumber?: string; password: string }) => {
+    async (payload: { fullName: string; email: string; phoneNumber?: string; password: string; otpCode: string }) => {
       setLoading(true);
       try {
         const res = await smartcareApi.register(payload);

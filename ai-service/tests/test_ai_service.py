@@ -21,6 +21,10 @@ def _isolate_test_state(tmp_path, monkeypatch) -> None:
     from app import main as main_module, portal_store
 
     monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("SMTP_HOST", "")
+    monkeypatch.setenv("SMTP_USERNAME", "")
+    monkeypatch.setenv("SMTP_PASSWORD", "")
+    monkeypatch.setenv("SMTP_FROM", "")
     monkeypatch.setattr(portal_store, "DEFAULT_DB_PATH", tmp_path / "isolated_portal.db")
     monkeypatch.setattr(main_module, "UPLOAD_DIR", tmp_path / "isolated_uploads")
 
@@ -1189,3 +1193,166 @@ def test_report_upload_rejects_image_only_until_consent_enabled(monkeypatch) -> 
         assert exc.status_code == 422
     else:
         raise AssertionError("Image-only report upload must be rejected while external OCR consent is disabled")
+
+
+def test_smtp_email_client_and_sos_dispatch(monkeypatch, tmp_path) -> None:
+    import smtplib
+    from fastapi import HTTPException
+    from app import email_client, main as main_module, portal_store
+
+    # 1. Disabled by default when SMTP env vars are cleared
+    assert email_client.is_smtp_configured() is False
+    unconf = email_client.send_email("cg@example.test", "Test", "Hello")
+    assert unconf["status"] == "NOT_CONFIGURED"
+
+    # 2. Mocked SMTP_SSL send path strips Gmail spaces cleanly and avoids raising on auth errors
+    sent_messages: list[object] = []
+
+    class FakeSmtpSsl:
+        def __init__(self, host, port, timeout=10, context=None):
+            self.host = host
+            self.port = port
+            self.logged_in = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def ehlo(self):
+            return (250, b"OK")
+
+        def login(self, user, pwd):
+            self.logged_in = (user, pwd)
+
+        def send_message(self, msg):
+            sent_messages.append((self.logged_in, msg))
+
+    monkeypatch.setenv("SMTP_HOST", "smtp.gmail.com")
+    monkeypatch.setenv("SMTP_PORT", "465")
+    monkeypatch.setenv("SMTP_USE_SSL", "true")
+    monkeypatch.setenv("SMTP_USERNAME", "sender@gmail.com")
+    monkeypatch.setenv("SMTP_PASSWORD", "abcd efgh ijkl mnop")
+    monkeypatch.setenv("SMTP_FROM", "sender@gmail.com")
+    monkeypatch.setattr(smtplib, "SMTP_SSL", FakeSmtpSsl)
+
+    assert email_client.is_smtp_configured() is True
+    ok_res = email_client.send_email("cg@example.test", "Care Alert", "Body")
+    assert ok_res["status"] == "SENT"
+    assert len(sent_messages) == 1
+    assert sent_messages[0][0] == ("sender@gmail.com", "abcdefghijklmnop")
+
+    # 3. SOS sync only emails ACCEPTED caretakers with SOS_ALERTS permission
+    db_path = tmp_path / "sos-email.db"
+    portal_store.init_portal_db(db_path, force=True)
+    portal_store.create_caretaker_invitation(
+        "patient@example.test",
+        "Patient One",
+        "accepted-sos@example.test",
+        "Accepted SOS Caregiver",
+        "Sister",
+        ["SOS_ALERTS"],
+        db_path=db_path,
+    )
+    inv_list = portal_store.list_invitations_for_user("patient@example.test", "PATIENT", db_path=db_path)
+    portal_store.respond_to_invitation(inv_list[0]["id"], "accepted-sos@example.test", "CAREGIVER", "ACCEPTED", db_path=db_path)
+    portal_store.create_caretaker_invitation(
+        "patient@example.test",
+        "Patient One",
+        "pending-only@example.test",
+        "Pending Caregiver",
+        "Friend",
+        ["SOS_ALERTS"],
+        db_path=db_path,
+    )
+
+    async def patient_session(_authorization):
+        return {"email": "patient@example.test", "role": "PATIENT", "fullName": "Patient One"}
+
+    monkeypatch.setattr(main_module, "_resolve_authenticated_user", patient_session)
+    monkeypatch.setattr(portal_store, "DEFAULT_DB_PATH", db_path)
+
+    sent_messages.clear()
+    sos_res = asyncio.run(
+        main_module.sync_patient_snapshot(
+            main_module.PatientSnapshotRequest(
+                activeSos=[
+                    {
+                        "id": 99,
+                        "status": "ACTIVE",
+                        "message": "Need immediate assistance",
+                        "locationLabel": "Home",
+                        "triggeredAt": "2026-12-10T06:00:00Z",
+                    }
+                ]
+            ),
+            "Bearer pt-token",
+        )
+    )
+    assert sos_res["synced"] is True
+    assert sos_res["sosEmailNotifications"] == {"attempted": 1, "sent": 1, "failed": 0, "status": "SENT"}
+    assert [msg["To"] for _creds, msg in sent_messages] == ["accepted-sos@example.test"]
+
+    # 4. Non-admin caller must be denied /api/v1/ai/portal/email/test
+    try:
+        asyncio.run(main_module.send_admin_test_email(main_module.TestEmailRequest(), "Bearer pt-token"))
+    except HTTPException as exc:
+        assert exc.status_code == 403
+    else:
+        raise AssertionError("Non-admin must be blocked from SMTP test endpoint")
+
+    # 5. Auth errors return FAILED without leaking exception
+    class FailingSmtpSsl(FakeSmtpSsl):
+        def login(self, user, pwd):
+            raise smtplib.SMTPAuthenticationError(535, b"BadCredentials")
+
+    monkeypatch.setattr(smtplib, "SMTP_SSL", FailingSmtpSsl)
+    fail_res = email_client.send_email("cg@example.test", "Fail", "Body")
+    assert fail_res["status"] == "FAILED"
+    assert fail_res["code"] == 535
+
+
+def test_realtime_sse_broker_and_auth_enforcement(tmp_path) -> None:
+    from fastapi import HTTPException
+    from app import portal_store
+    from app.realtime import RealtimeBroker, format_sse
+    from app import main as main_module
+
+    # Stream endpoint requires authentication
+    unauth = client.get("/api/v1/ai/portal/stream")
+    assert unauth.status_code in (401, 403)
+
+    local_broker = RealtimeBroker()
+    portal_store.register_notification_listener(lambda email, item: local_broker.publish(email, "notification", item))
+
+    async def exercise() -> tuple[dict, str]:
+        q = local_broker.subscribe("live.patient@example.test")
+        db_path = tmp_path / "sse-live.db"
+        portal_store.init_portal_db(db_path, force=True)
+        portal_store.create_notification(
+            "live.patient@example.test",
+            "CONSULTATION",
+            "Doctor Responded",
+            "Your consultation request was scheduled.",
+            "/history",
+            db_path=db_path,
+        )
+        ev = await asyncio.wait_for(q.get(), timeout=1.0)
+        local_broker.unsubscribe("live.patient@example.test", q)
+        return ev, format_sse(ev["type"], ev["payload"])
+
+    ev, sse_text = asyncio.run(exercise())
+    assert ev["type"] == "notification"
+    assert ev["payload"]["title"] == "Doctor Responded"
+    assert sse_text.startswith("event: notification\ndata: ")
+    assert sse_text.endswith("\n\n")
+
+
+def test_normalize_service_url_handles_render_hosts() -> None:
+    from app.main import _normalize_service_url
+
+    assert _normalize_service_url("smartcare-user:10000", "http://localhost:8081") == "http://smartcare-user:10000"
+    assert _normalize_service_url("smartcare-user.onrender.com/", "http://localhost:8081") == "https://smartcare-user.onrender.com"
+    assert _normalize_service_url("https://api.example.com/", "http://localhost:8081") == "https://api.example.com"
+    assert _normalize_service_url("", "http://localhost:8081") == "http://localhost:8081"

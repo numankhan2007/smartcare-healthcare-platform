@@ -35,24 +35,32 @@ export function CaretakerDashboardPage() {
       return;
     }
     let active = true;
-    setError(null);
-    Promise.allSettled([
-      smartcareApi.listCaretakerPatients(token),
-      smartcareApi.listPortalInvitations(token),
-    ])
-      .then(([pRes, iRes]) => {
-        if (!active) return;
-        if (pRes.status === 'fulfilled') setPatients(pRes.value);
-        if (iRes.status === 'fulfilled') setInvitations(iRes.value);
-        if (pRes.status === 'rejected' || iRes.status === 'rejected') {
-          setError('Unable to load all caretaker records right now. Please refresh.');
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    const loadDashboard = (showSpinner: boolean) => {
+      if (showSpinner) setLoading(true);
+      setError(null);
+      Promise.allSettled([
+        smartcareApi.listCaretakerPatients(token),
+        smartcareApi.listPortalInvitations(token),
+      ])
+        .then(([pRes, iRes]) => {
+          if (!active) return;
+          if (pRes.status === 'fulfilled') setPatients(pRes.value);
+          if (iRes.status === 'fulfilled') setInvitations(iRes.value);
+          if (pRes.status === 'rejected' || iRes.status === 'rejected') {
+            setError('Unable to load all caretaker records right now. Please refresh.');
+          }
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    };
+
+    loadDashboard(true);
+    const onRealtime = () => loadDashboard(false);
+    window.addEventListener('smartcare:realtime', onRealtime);
     return () => {
       active = false;
+      window.removeEventListener('smartcare:realtime', onRealtime);
     };
   }, [token]);
 

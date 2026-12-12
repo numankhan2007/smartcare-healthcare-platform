@@ -166,4 +166,45 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.fieldErrors.email").exists());
     }
+
+    @Test
+    void registerWithoutOtp_returns400ValidationError() throws Exception {
+        String body = """
+                {
+                  "fullName": "Test Patient",
+                  "email": "test.patient@example.com",
+                  "password": "StrongPassword123!"
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.otpCode").exists());
+    }
+
+    @Test
+    void requestRegistrationOtp_returns200() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/register/request-otp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\": \"new.patient@example.com\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.expiresInSeconds").value(600));
+    }
+
+    @Test
+    void requestPasswordResetOtp_andConfirm_returns200() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/password-reset/request-otp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\": \"patient@example.com\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.expiresInSeconds").value(600));
+
+        mockMvc.perform(post("/api/v1/auth/password-reset/confirm")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"patient@example.com\",\"otpCode\":\"123456\",\"newPassword\":\"NewStrong@123\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").exists());
+    }
 }

@@ -259,7 +259,7 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
       );
       const nextList = [res.alert, ...alerts];
       setAlerts(nextList);
-      void smartcareApi
+      const syncRes = await smartcareApi
         .syncPatientSnapshot(
           {
             activeSos: nextList
@@ -276,10 +276,24 @@ export function CaretakersPage({ onAnnounce }: { onAnnounce: (msg: string) => vo
           },
           token
         )
-        .catch(() => {});
+        .catch(() => null);
       void refreshNotifications();
-      setSosFeedback('SOS request recorded in SmartCare. No caregiver or emergency service was contacted. Call emergency responders directly if you need urgent help.');
-      onAnnounce('SOS request recorded. No caregiver was contacted.');
+      const sentEmails = syncRes?.sosEmailNotifications?.sent ?? 0;
+      const emailStatus = syncRes?.sosEmailNotifications?.status;
+      if (sentEmails > 0) {
+        setSosFeedback(
+          `SOS alert recorded and email notification sent to ${sentEmails} consented caregiver(s). Call emergency responders directly if you need urgent help.`
+        );
+        onAnnounce(`SOS alert recorded and emailed to ${sentEmails} caregiver(s).`);
+      } else if (emailStatus === 'FAILED') {
+        setSosFeedback(
+          'SOS alert recorded in SmartCare portal, but caregiver email delivery failed. Call emergency responders directly if you need urgent help.'
+        );
+        onAnnounce('SOS alert recorded; email delivery failed.');
+      } else {
+        setSosFeedback('SOS request recorded in SmartCare. No caregiver or emergency service was contacted via email. Call emergency responders directly if you need urgent help.');
+        onAnnounce('SOS request recorded. No caregiver email was sent.');
+      }
       sosDialogRef.current?.close();
     } catch (err) {
       setSosModalError(err instanceof Error ? err.message : 'Failed to trigger SOS alert. Add at least one registered caregiver first.');

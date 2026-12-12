@@ -51,6 +51,9 @@ public class User {
     @Column(name = "role", length = 30)
     private Role role = Role.PATIENT;
 
+    @Column(name = "email_verified", nullable = false)
+    private boolean emailVerified = true;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -138,6 +141,14 @@ public class User {
 
     public Role getEffectiveRole() {
         return role != null ? role : Role.PATIENT;
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerified;
+    }
+
+    public void setEmailVerified(boolean emailVerified) {
+        this.emailVerified = emailVerified;
     }
 
     public Instant getCreatedAt() {

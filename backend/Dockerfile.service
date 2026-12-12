@@ -2,10 +2,16 @@ FROM maven:3.9-eclipse-temurin-17 AS build
 ARG SERVICE=user-service
 WORKDIR /workspace
 COPY . .
-RUN mvn -B -f ${SERVICE}/pom.xml clean verify
+RUN mvn -B -f ${SERVICE}/pom.xml clean verify && rm -f ${SERVICE}/target/*.jar.original
 
 FROM eclipse-temurin:17-jre-jammy
 ARG SERVICE=user-service
 WORKDIR /app
-COPY --from=build /workspace/${SERVICE}/target/*.jar app.jar
-ENTRYPOINT ["java", "-jar", "app.jar"]
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 smartcare \
+    && useradd --system --uid 10001 --gid smartcare --home-dir /app --shell /usr/sbin/nologin smartcare
+COPY --from=build --chown=smartcare:smartcare /workspace/${SERVICE}/target/*.jar app.jar
+USER smartcare
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=60.0", "-XX:MaxMetaspaceSize=128m", "-Djava.security.egd=file:/dev/./urandom", "-jar", "app.jar"]

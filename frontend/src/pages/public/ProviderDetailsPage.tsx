@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft, Building2, Clock, ExternalLink, Globe, MapPin, Phone, Sparkles, Star, Video } from 'lucide-react';
-import { DoctorItem, HospitalItem, ProviderEnrichmentResponse, smartcareApi } from '../../lib/api';
+import { DoctorItem, HospitalItem, ProviderEnrichmentResponse, resolveApiUrl, smartcareApi } from '../../lib/api';
 import { AlertBanner, EmptyState } from '../../components/ui/UiPrimitives';
 import { AiWorkingIndicator } from '../../components/ui/WorkingStatus';
 
@@ -175,7 +175,7 @@ export function ProviderDetailsPage() {
         {hospital.imageUrl && !imgBroken && (
           <div className="relative h-56 sm:h-72 w-full bg-slate-100">
             <img
-              src={hospital.imageUrl}
+              src={resolveApiUrl(hospital.imageUrl)}
               alt={`${hospital.name} exterior or practice`}
               onError={() => setImgBroken(true)}
               className="h-full w-full object-cover"

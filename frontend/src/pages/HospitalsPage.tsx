@@ -200,7 +200,7 @@ export function HospitalsPage() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="e.g., ClearView or Nair"
+              placeholder="Hospital or doctor name"
               className="sc-input text-base"
             />
           </div>

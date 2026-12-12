@@ -44,6 +44,15 @@ class ApiGatewayApplicationTests {
     }
 
     @Test
+    void routePropertiesNormalizesRenderHostportAndPublicHosts() {
+        RouteProperties props = new RouteProperties();
+        props.setUserService("smartcare-user:10000");
+        props.setAiService("smartcare-ai.onrender.com/");
+        assertEquals("http://smartcare-user:10000", props.getUserService());
+        assertEquals("https://smartcare-ai.onrender.com", props.getAiService());
+    }
+
+    @Test
     void gatewayStatusEndpoint_returnsGatewayUp() throws Exception {
         mockMvc.perform(get("/api/v1/gateway/status"))
                 .andExpect(status().isOk())

@@ -92,6 +92,7 @@ class UserControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", bearerTokenFor(1L, Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isCreated())
@@ -113,6 +114,7 @@ class UserControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", bearerTokenFor(1L, Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isBadRequest())
@@ -131,6 +133,7 @@ class UserControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", bearerTokenFor(1L, Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isBadRequest())
@@ -149,6 +152,7 @@ class UserControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", bearerTokenFor(1L, Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isBadRequest())
@@ -168,6 +172,7 @@ class UserControllerTest {
                 """.formatted(longPassword);
 
         mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", bearerTokenFor(1L, Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isBadRequest())
@@ -186,6 +191,7 @@ class UserControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", bearerTokenFor(1L, Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isBadRequest())
@@ -215,6 +221,7 @@ class UserControllerTest {
                 """.formatted(longEmail);
 
         mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", bearerTokenFor(1L, Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isBadRequest())
@@ -231,6 +238,7 @@ class UserControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", bearerTokenFor(1L, Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(malformedBody))
                 .andExpect(status().isBadRequest())
@@ -249,6 +257,7 @@ class UserControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", bearerTokenFor(1L, Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isBadRequest())
@@ -269,6 +278,7 @@ class UserControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", bearerTokenFor(1L, Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isBadRequest())
@@ -287,6 +297,7 @@ class UserControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", bearerTokenFor(1L, Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isBadRequest())
@@ -306,6 +317,7 @@ class UserControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", bearerTokenFor(1L, Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isBadRequest())
@@ -327,6 +339,7 @@ class UserControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", bearerTokenFor(1L, Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isConflict())
@@ -348,11 +361,34 @@ class UserControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", bearerTokenFor(1L, Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.message").value("A user with this email already exists."));
+    }
+
+    @Test
+    void createUser_unauthenticatedOrPatient_isRejected() throws Exception {
+        String body = """
+                {
+                  "fullName": "Bypass Attempt",
+                  "email": "bypass@example.com",
+                  "password": "StrongPassword123!"
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/users")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", bearerTokenFor(2L, Role.PATIENT))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isForbidden());
     }
 
     @Test

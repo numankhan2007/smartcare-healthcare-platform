@@ -26,6 +26,7 @@ import {
   DoctorItem,
   HealthArticle,
   HospitalItem,
+  resolveApiUrl,
   RoleOnboardingApplication,
   smartcareApi,
   SupportTicket,
@@ -1127,7 +1128,7 @@ export function AdminProvidersPage() {
             <div className="flex items-center gap-2.5">
               {imageUrl && (
                 <img
-                  src={imageUrl}
+                  src={resolveApiUrl(imageUrl)}
                   alt="Uploaded facility preview"
                   className="h-10 w-14 rounded border border-[var(--color-border)] object-cover"
                 />
@@ -1172,7 +1173,7 @@ export function AdminProvidersPage() {
         {customProviders.map((h) => (
           <article key={h.id} className="sc-card overflow-hidden border-[var(--color-primary-border)]">
             {h.imageUrl && (
-              <img src={h.imageUrl} alt={`${h.name} facility photo`} className="h-32 w-full object-cover bg-slate-100" />
+              <img src={resolveApiUrl(h.imageUrl)} alt={`${h.name} facility photo`} className="h-32 w-full object-cover bg-slate-100" />
             )}
             <div className="p-5 space-y-2">
             <div className="flex items-start justify-between gap-2">
